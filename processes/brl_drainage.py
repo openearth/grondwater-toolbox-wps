@@ -369,85 +369,8 @@ def mainHandler(json_string):
             ]
         })
 
-        # # Convert to nested folder structure
-        # res = []
-        # for folder, subfolders in res_dict.items():
-        #     contents = []
-        #     for subfolder, items in subfolders.items():
-        #         contents.append({
-        #             "folder": subfolder,
-        #             "contents": items
-        #         })
-        #     res.append({
-        #         "folder": folder,
-        #         "contents": contents
-        #     })
-        # set the additional output waterstat 
-        # --> watervraag (cumulatief verschil van verschil in waterstanden)
-        # --> amount of water availabl/desired (cumulative sum of differences in waterstages)
         response = {"layers": res, "waterstat":resstat}
     except Exception as e:
         print("Error during calculation of differences and uploading tif!:", e)
         response = None
     return json.dumps(response)
-
-
-def deprecated():
-    try:
-        dctresults = handleoutput(nlayers, scenruntmpdir, refruntmpdir, scenruntmpdir)
-        res_dict = defaultdict(list)
-        for output in dctresults.keys():
-            res = []
-            lstresults = dctresults[output][0]
-            # in case of differences in heads calculate total waterneed
-            wstatlayers = []
-            for output in lstresults:
-                if 'dif_head' in output:
-                    wstatlayers.append(output)
-            print('wstatlayers', wstatlayers)
-            resstat = rasterstats_qubic(lstresults)
-
-            # load all layers in geoserver
-            wmslayers = load2geoserver(
-                cf, lstresults
-            )
-
-            # setup json file with all layers in the correct folders and subfolders
-            for ilay in range(len(wmslayers)):
-                l = wmslayers[ilay].split('_')[3].replace('cntrl', '').replace('l', '')
-                wmsname = dctresults[output][1][0]
-
-                if 'cntrl' in wmslayers[ilay]:
-                    wmsname = 'isolijnen'
-
-                # set subfolder (i.e. head or flux, Grondwaterstand/Verticale stroming )
-                if 'head' in wmslayers[ilay]:
-                    subfolder = 'grondwaterstand'
-                elif 'bdgflf' in wmslayers[ilay]:
-                    subfolder = 'verticale stroming'
-
-                # set folder names
-                if 'ref' in wmslayers[ilay]:
-                    folder = 'referentie'
-                elif 'dif' in wmslayers[ilay]:
-                    folder = 'verschil'
-                elif 'scen' in wmslayers[ilay]:
-                    folder = 'scenario'
-                else:
-                    folder = 'unknown'  # optional fallback
-            
-                #glue all together in dictionary with json notation
-                res_dict[subfolder].append({
-                    "name": f"{folder} {wmsname} laag {l}",
-                    "layer": wmslayers[ilay],
-                    "url": baseUrl,
-                })
-
-            # Now convert to desired output format:
-            res = [{"folder": folder, "contents": items} for folder, items in res_dict.items()]
-            print('resstat 2', resstat)            
-            res['waterstat'] = resstat
-    except Exception as e:
-        print("Error during calculation of differences and uploading tif!:", e)
-        res = None
-    return json.dumps(res)

@@ -1,0 +1,40 @@
+[GeoServer]
+wms_url = http://localhost:8080/geoserver/wms
+user = changeme
+pass = changeme
+rest_url = http://localhost:8080/geoserver/rest/
+ssh_url = localhost
+ssh_path = /var/lib/geoserver_data/data/brl/
+ssh_user = changeme
+ssh_pass = changeme
+resultpath = /opt/geoserver_data/temp
+workspaces_to_clean = abs
+
+[PostGIS]
+host = localhost
+port = 5432
+db = brl
+pass = changeme
+user = changeme
+
+[Model]
+license=I_accepted_v4_2.txt
+nlayers=7
+modeldir = /opt/pywps/model
+exe = /opt/pywps/model/imodflow_4_2_1_metaswap_1233-deb
+
+nlayers = 7
+nwel = 54
+ndrn = 3
+buffer = 1000.
+
+rivp  = {'subdir':'riv\\regionaal','stage':'PEIL_P1W_250.IDF','both':'BODH_P1W_250.IDF','cond':'COND_P_L0.IDF','inf':'INFMZ_P1_250.IDF','layer':1}
+rivs  = {'subdir':'riv\\regionaal','stage':'PEIL_S1W_250.IDF','both':'BODH_S1W_250.IDF','cond':'COND_S_L0.IDF','inf':'INFMZ_S1_250.IDF','layer':1}
+rivt  = {'subdir':'riv\\regionaal','stage':'PEIL_T1W_250.IDF','both':'BODH_T1W_250.IDF','cond':'COND_T_L0.IDF','inf':'INFMZ_T1_250.IDF','layer':1}
+rivh1 = {'subdir':'riv\\hoofdwater','stage':'PEILH_1998_2006_mean_l1.IDF','both':'both_w_l1.idf','cond':'COND_HL1_250.IDF','inf':'infmz_h_250_l1.idf','layer':1}
+rivh2 = {'subdir':'riv\\hoofdwater','stage':'PEILH_1998_2006_mean_l2.IDF','both':'both_w_l2.idf','cond':'COND_HL2_250.IDF','inf':'infmz_h_250_l2.idf','layer':2}
+
+riv_consistent = True
+
+[wps]
+tmp = /opt/pywps/tmp

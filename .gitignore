@@ -9,6 +9,7 @@ logs/*
 tmp/*
 configuration*.txt
 *configuration*.txt
+!*configuration.example.txt
 model/*_nt.run
 geopackage/*
 *.ipynb
