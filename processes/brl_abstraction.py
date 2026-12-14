@@ -57,7 +57,7 @@ import logging
 LOGGER= logging.getLogger("PYWPS")
 
 # local scripts (abbrieviation used to be from processes.brl_utils import!)
-from processes.brl_utils import write_output, read_config, loguseractivity
+from processes.brl_utils import write_output, read_config, read_model_config, loguseractivity
 from processes.brl_utils_vector import roundCoords, transformpointcoords
 from processes.brl_utils_geoserver import load2geoserver, handleoutput
 
@@ -156,7 +156,7 @@ def runModel(exe, runfile):
     print("done:", process.returncode, process.stdout, process.stderr)
     os.chdir(currentdir)
 
-def setupgwmodelandrun(cf, modeltmpdir, extent, outres, ipf=None, ilay=None):
+def setupgwmodelandrun(cf, model, nwel, modeltmpdir, extent, outres, ipf=None, ilay=None):
     # extent = 5000
     # r"C:\Users\hendrik_gt\AppData\Local\Temp\waters_1573655087489443_extent_rd.geojson"
     # in the tmpdir (is the os tempdir) temp files are stored. Based on the watersId a couple of files are stored
@@ -164,7 +164,7 @@ def setupgwmodelandrun(cf, modeltmpdir, extent, outres, ipf=None, ilay=None):
     # tmpdir = cf.get('wps', 'tmp')
 
     # get the directory from the config file where the template is stored
-    modeldir = cf.get("Model", "modeldir")
+    modeldir = cf.get(model, "modeldir")
     if os.name == "nt":
         if ipf is not None:
             template_run = os.path.join(modeldir, "nhi_scenario_wells_nt.run")
@@ -178,7 +178,7 @@ def setupgwmodelandrun(cf, modeltmpdir, extent, outres, ipf=None, ilay=None):
             template_run = os.path.join(modeldir, "nhi_referentie.run")
 
     # to make sure imodflow creates output in the target dir, copy de exe and ibound_l1.idf to the modeltmpdir.
-    lstfiles = [cf.get("Model", "exe"), "ibound_l1.idf", cf.get("Model", "license")]
+    lstfiles = [cf.get(model, "exe"), "ibound_l1.idf", cf.get(model, "license")]
     sp = os.path.dirname(lstfiles[0])
     # copy the exe to modeltmpdir
     exe = os.path.join(modeltmpdir, os.path.basename(lstfiles[0]))
@@ -192,18 +192,14 @@ def setupgwmodelandrun(cf, modeltmpdir, extent, outres, ipf=None, ilay=None):
             else:
                 print("not able to copy ", dll)
 
-    try:
-        print("org exe path: ", cf.get("Model", "exe"))
-        copyfile(lstfiles[0], exe)
-        # copy ibound to modeltmpdir
-        copyfile(os.path.join(sp, lstfiles[1]), os.path.join(modeltmpdir, lstfiles[1]))
-        copyfile(os.path.join(sp, lstfiles[2]), os.path.join(modeltmpdir, lstfiles[2]))
-    except Exception as e:
-        print("Error with copying files!:", e)
+    print("org exe path: ", cf.get(model, "exe"))
+    copyfile(lstfiles[0], exe)
+    # copy ibound to modeltmpdir
+    copyfile(os.path.join(sp, lstfiles[1]), os.path.join(modeltmpdir, lstfiles[1]))
+    copyfile(os.path.join(sp, lstfiles[2]), os.path.join(modeltmpdir, lstfiles[2]))
     # the function setupModelRUN creates a runfile based on the given parameters, extent and factor of change
     if ipf is not None:
         print("scenario ipf", ipf)
-        nwel = int(cf.get("Model", "nwel"))
         runfile = setupModelRUNscenario(modeltmpdir, extent, template_run, nwel, ipf, ilay, outres)
     else:
         print(modeltmpdir, extent, template_run)
@@ -272,6 +268,10 @@ def mainHandler(point_json):
 
     # bear in mind, first reproject to 28992
     point = point_gjson["features"][0]["geometry"]
+    # model = point_gjson['features'][0]['features'].get('model', 'lhm433') this is future work
+    model = 'model34'  # it works for the old model..... 
+
+
     aoi = point_gjson["features"][0]["properties"]["area"]
     ilay = point_gjson["features"][0]["properties"]["layer"]
     outres = point_gjson["features"][0]["properties"]["outres"]
@@ -284,6 +284,10 @@ def mainHandler(point_json):
     else:
         return "provide value for abstraction is not a number"
 
+    cfm = read_model_config(cf.get(model, "init"))
+    nwel = cfm.getint(model, "nwel")
+    nlayers = cfm.getint(model, "nlayers")
+    
     # retrieve transformed point
     y, x = point["coordinates"]
     xrd, yrd = transformpointcoords(x, y)
@@ -298,24 +302,17 @@ def mainHandler(point_json):
 
     # prepare modeltmpdir for the reference run
     reftmpdir = mkTempDir(cf.get("wps", "tmp"))
-    try:
-        setupgwmodelandrun(cf, reftmpdir, theMExtent, outres)
-    except Exception as e:
-        print("Error during calculation model reference!:", e)
+    setupgwmodelandrun(cf, model, nwel, reftmpdir, theMExtent, outres)
 
     # prepare modeltmpdir for the scenario and create scenario ipf
     modeltmpdir = mkTempDir(cf.get("wps", "tmp"))
     anipf = createIPF(modeltmpdir, [xrd, yrd, ilay, dval])
-    try:
-        setupgwmodelandrun(cf, modeltmpdir, theMExtent, outres, anipf, ilay)
-    except Exception as e:
-        print("abs - Error during calculation model reference!:", e)
+    setupgwmodelandrun(cf, model, nwel, modeltmpdir, theMExtent, outres, anipf, ilay)
 
     # # # calculate the difference map, convert to GTIFF and load into geoserver
     # # bear in mind, this should be done for all layers
     resultpath = cf.get("GeoServer", "resultpath")
     baseUrl = cf.get("GeoServer", "wms_url")
-    nlayers = int(cf.get("Model", "nlayers"))
     res_dict = defaultdict(lambda: defaultdict(list))
     try:
         dctresults = handleoutput(nlayers, modeltmpdir, reftmpdir, modeltmpdir,outres)

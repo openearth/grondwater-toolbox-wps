@@ -30,6 +30,7 @@
 
 # system pacakages
 #from builtins import anext
+from multiprocessing.reduction import duplicate
 import os
 import json
 from pydoc import ispackage
@@ -39,14 +40,45 @@ import geojson
 from shapely.geometry import shape, Point
 from shutil import copyfile
 from random import choice, randint
+from pathlib import Path
 
 # third party
 import imod
 
 # local scripts (abbrieviation used to be from processes.brl_utils import!)
-from processes.brl_utils import read_config, loguseractivity
+from processes.brl_utils import read_config, loguseractivity, read_model_config
 from processes.brl_utils_vector import transformpointcoords
 
+def readtopbots(pathtopbots, xrd, yrd):
+    """Reads tops and bottoms in a more concise and flexible way than iMOD package does by default. 
+    Returns a dictionary with the IDF file names as keys and the corresponding values at the specified point as values.
+    Args:
+       pathtopbots (str): Path to the directory containing top and bottom IDF files.
+       xrd (float): X coordinate in RD.
+       yrd (float): Y coordinate in RD.
+
+    Raises:
+        FileNotFoundError: Raised if no IDF files are found in the specified directory.
+        ValueError: Raised if duplicate IDF file names are found.      
+    """
+
+    idf_files = sorted(
+        path for path in Path(pathtopbots).rglob("*")
+        if path.is_file() and path.suffix.lower() == ".idf"
+    )
+    if not idf_files:
+        raise FileNotFoundError(f"Geen IDF-bestanden gevonden in {pathtopbots}")
+
+    dcttopsbots = {}
+    for path in idf_files:
+        naam = path.stem.lower()
+        if naam in dcttopsbots:
+            raise ValueError(f"Dubbele IDF-naam: {naam}")
+
+        laag = imod.idf.open(path, pattern="{name}")
+        selectie = imod.select.points_values(laag, x=xrd, y=yrd)
+        dcttopsbots[naam] = float(selectie.values.item())
+    return dcttopsbots
 
 def mainHandler(point_json):
     """Handles the incoming point to derive information 
@@ -70,23 +102,31 @@ def mainHandler(point_json):
     
     # bear in mind, first reproject to 28992
     point = point_gjson['features'][0]['geometry']
-    
+    # model = point_gjson['features'][0]['features'].get('model', 'lhm433') this is future work
+    #model = 'model433'
+    model = 'model34'
     # retrieve transformed point
     y,x = point['coordinates']
     xrd,yrd = transformpointcoords(x,y)
 
-    # get modellayers location from cf
-    basepath = cf.get('Model','modeldir')
-    if os.path.isdir(basepath):
-        pathtopbots = os.path.join(basepath,'lagenmodel')
+    # get model init file, bases on model
+    basepath = cf.get(model,'modeldir')
+    cfgmodel = cf.get(model,'init')
     
-    topbots=imod.idf.open_dataset(pathtopbots+'/**/*.IDF')
+    cfm = read_model_config(cfgmodel)
+
+    # get modellayers location from cf
+    if os.path.isdir(basepath):
+        pathtopbots = os.path.join(basepath,cfm.get(model,'pathtopbots'))
+        print("Path to top/bottom layers:", pathtopbots)
+    else:
+        raise ValueError("Base path for model does not exist: {}".format(basepath)) 
+    
+    # topbots=imod.idf.open_dataset(pathtopbots+'/**/*.IDF')
+    # print("Top/bottom layers dataset opened:", topbots)
     # loop over the modellayers and extract information
-    dcttops = {}
     print('values in m-NAP at xy',xrd,yrd)
-    for l in topbots.keys():
-        selection = imod.select.points_values(topbots[l], x=xrd, y=yrd)
-        dcttops[l] = float(selection.values[0])
+    dcttops = readtopbots(pathtopbots, xrd, yrd)
     # store info in json
     
     marklist = sorted(dcttops.items(), key=lambda x:x[1], reverse=True)

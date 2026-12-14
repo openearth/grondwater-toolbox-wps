@@ -1,0 +1,15 @@
+[model34]
+nlayers = 7
+nwel = 54
+ndrn = 3
+buffer = 1000.
+
+pathtopbots = lagenmodel
+
+rivp  = {'subdir':'riv\\regionaal','stage':'PEIL_P1W_250.IDF','both':'BODH_P1W_250.IDF','cond':'COND_P_L0.IDF','inf':'INFMZ_P1_250.IDF','layer':1}
+rivs  = {'subdir':'riv\\regionaal','stage':'PEIL_S1W_250.IDF','both':'BODH_S1W_250.IDF','cond':'COND_S_L0.IDF','inf':'INFMZ_S1_250.IDF','layer':1}
+rivt  = {'subdir':'riv\\regionaal','stage':'PEIL_T1W_250.IDF','both':'BODH_T1W_250.IDF','cond':'COND_T_L0.IDF','inf':'INFMZ_T1_250.IDF','layer':1}
+rivh1 = {'subdir':'riv\\hoofdwater','stage':'PEILH_1998_2006_mean_l1.IDF','both':'both_w_l1.idf','cond':'COND_HL1_250.IDF','inf':'infmz_h_250_l1.idf','layer':1}
+rivh2 = {'subdir':'riv\\hoofdwater','stage':'PEILH_1998_2006_mean_l2.IDF','both':'both_w_l2.idf','cond':'COND_HL2_250.IDF','inf':'infmz_h_250_l2.idf','layer':2}
+
+riv_consistent = True

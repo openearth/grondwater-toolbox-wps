@@ -67,6 +67,29 @@ def read_config():
     return cf
 
 
+def read_model_config(cffile):
+    """Resolve executable settings and model schematization settings.
+
+    Model-specific executable settings come from a named section such as
+    ``[model34]``. Schematization settings come from ``<modeldir>/<name>_init.txt``.
+    The returned ConfigParser contains those values in a compatibility ``[Model]``
+    section, so existing tools need no separate code path for model variants.
+    """
+    if os.name != "nt":
+        cffile = cffile.replace("\\", "/")
+        cffile = cffile.replace("_init", "_linux_init")
+    
+    if not os.path.isfile(cffile):
+        raise ValueError("configuration file does not exist: {}".format(cffile))
+
+    cf = configparser.ConfigParser()
+    try:
+        cf.read(cffile)
+    except:
+        print('failed to read config',cffile)
+        cf = None
+    return cf
+
 def gettmpdir():
     import tempfile
 

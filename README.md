@@ -11,6 +11,12 @@ Currently (July 2025) the grondwater toolbox consists of 4 possible processes
 # installation instructions
 Install using the brl_env_2024_hist.yml with your prefered conda package manager. This is a bit cumbersome due to the various dependencies in the iMOD package
 
+The abstraction process uses the `[model34]` section of the base configuration
+for `modeldir`, `exe`, `license`, and `init`. The init file must contain a
+`[model34]` section with `nwel` and `nlayers`. On Linux, an `init` path ending in
+`_init.txt` is resolved to the corresponding `_linux_init.txt` file. The model
+directory must also contain the reference and well-scenario run templates.
+
 # usage (local)
 For basic deployment of a PyWPS on flask you should:
 <ul>
