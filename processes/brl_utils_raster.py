@@ -35,15 +35,13 @@ import xml.etree.ElementTree as ET
 
 
 def rasterstats_qubic(lstrasters):
-    """Picks up every tif with type in the name and calculates a total sum and converts this to m3 water.
+    """Sum raster values after replacing NaNs and divide by squared resolution.
 
-    inputs:
-        dir (string)  : directory with the result of the calculation
-        type (string) : what kind of output is used for the calculation of the statistics
-        stats (string): what type of statistics is used for the calculation (defaults to sum)
-    
+    Args:
+        lstrasters: Nonempty sequence of raster paths.
+
     Returns:
-        stats (double): the result of the statistical procedure
+        Sum divided by the square of the last raster's horizontal resolution.
     """
     # Initialize an empty list to store the raster data
     total_sum = 0
@@ -69,14 +67,14 @@ def rasterstats_qubic(lstrasters):
     return res
 
 def raster_bounds_sld(lstrasters):
-    """_summary_
+    """Read the bounds of the first raster after replacing NaNs with zero.
 
     Args:
         lstrasters (list): List with full file paths to rasterfiles
 
     Returns:
-        min_val (double): double precision number for minimum value of all rasters in the list
-        max_val (double): double precision number for maximum value of all rasters in the list
+        Tuple of minimum and maximum values from the first raster, or None if
+        the list is empty.
     """
     # Load GeoTIFFs and compute min and max
     for frst in lstrasters:
@@ -92,6 +90,17 @@ def raster_bounds_sld(lstrasters):
 
 
 def set_dynamic_sld(sld, scnpath, min_val, max_val):
+    """Prepare a dynamic SLD path; the formatted style is not written.
+
+    Args:
+        sld: Input SLD template path.
+        scnpath: Scenario directory used to construct the output path.
+        min_val: Minimum raster value.
+        max_val: Maximum raster value.
+
+    Returns:
+        Constructed SLD path.
+    """
     # ***** THIS IS A NOT WORKING PART! ***** 
     # Define stepsize
     step = ((max_val-min_val)/13)
@@ -114,6 +123,7 @@ def set_dynamic_sld(sld, scnpath, min_val, max_val):
 
 
 def test_rstbounds():
+    """Try raster bounds and SLD preparation with hard-coded paths; return None."""
     lstrasters = [r"C:\temp\brl\znkuoqsmwrqg\ref_head_1756997716080674_l1.tif", r"C:\temp\brl\znkuoqsmwrqg\ref_head_1756997716080674_l2.tif", r"C:\temp\brl\znkuoqsmwrqg\ref_head_1756997716080674_l3.tif", r"C:\temp\brl\znkuoqsmwrqg\ref_head_1756997716080674_l4.tif", r"C:\temp\brl\znkuoqsmwrqg\ref_head_1756997716080674_l5.tif", r"C:\temp\brl\znkuoqsmwrqg\ref_head_1756997716080674_l6.tif", r"C:\temp\brl\znkuoqsmwrqg\ref_head_1756997716080674_l7.tif", r"C:\temp\brl\hmsnlsrmc\scen_head_1756997716080674_l1.tif", r"C:\temp\brl\hmsnlsrmc\scen_head_1756997716080674_l2.tif", r"C:\temp\brl\hmsnlsrmc\scen_head_1756997716080674_l3.tif", r"C:\temp\brl\hmsnlsrmc\scen_head_1756997716080674_l4.tif", r"C:\temp\brl\hmsnlsrmc\scen_head_1756997716080674_l5.tif", r"C:\temp\brl\hmsnlsrmc\scen_head_1756997716080674_l6.tif", r"C:\temp\brl\hmsnlsrmc\scen_head_1756997716080674_l7.tif"]
     min_val, max_val = raster_bounds_sld(lstrasters)
     print(min_val, max_val)
@@ -122,6 +132,7 @@ def test_rstbounds():
     tmpsld = set_dynamic_sld(sld, scnpath, min_val, max_val)
 
 def test():
+    """Try raster statistics with hard-coded paths; return None."""
     lstresults = ['c:\\temp\\brl\\xqwnggbnrr\\dif_head_1753104673110787_l1.tif', 'c:\\temp\\brl\\xqwnggbnrr\\dif_head_1753104673110787_l2.tif', 'c:\\temp\\brl\\xqwnggbnrr\\dif_head_1753104673110787_l3.tif', 'c:\\temp\\brl\\xqwnggbnrr\\dif_head_1753104673110787_l4.tif', 'c:\\temp\\brl\\xqwnggbnrr\\dif_head_1753104673110787_l5.tif', 'c:\\temp\\brl\\xqwnggbnrr\\dif_head_1753104673110787_l6.tif', 'c:\\temp\\brl\\xqwnggbnrr\\dif_head_1753104673110787_l7.tif']
     if 'diffhead' in lstresults[0]:
         print(rasterstats_qubic(lstresults))

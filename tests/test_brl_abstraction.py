@@ -10,6 +10,7 @@ from processes import brl_abstraction
 
 class AbstractionConfigurationTests(unittest.TestCase):
     def setUp(self):
+        """Create base configurations shared by the abstraction tests."""
         self.base = configparser.ConfigParser()
         self.base.read_dict({
             "model34": {"modeldir": "model34_dir", "exe": "bin34/model.exe",
@@ -21,6 +22,7 @@ class AbstractionConfigurationTests(unittest.TestCase):
         })
 
     def test_runs_use_selected_model_and_well_count(self):
+        """Check model-specific file paths, templates and scenario well counts."""
         for model, nwel in (("model34", 54), ("model433", 45)):
             with self.subTest(model=model), \
                  patch.object(brl_abstraction, "copyfile") as copyfile, \
@@ -47,6 +49,7 @@ class AbstractionConfigurationTests(unittest.TestCase):
                 self.assertEqual(run.call_count, 2)
 
     def test_handler_reads_model_specific_counts(self):
+        """Check that the handler forwards configured well and layer counts."""
         model_config = configparser.ConfigParser()
         model_config.read_dict({"model34": {"nwel": "54", "nlayers": "7"}})
         point = {"features": [{"geometry": {"coordinates": [5, 52]}, "properties": {

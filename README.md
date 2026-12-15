@@ -11,11 +11,14 @@ Currently (July 2025) the grondwater toolbox consists of 4 possible processes
 # installation instructions
 Install using the brl_env_2024_hist.yml with your prefered conda package manager. This is a bit cumbersome due to the various dependencies in the iMOD package
 
-The abstraction process uses the `[model34]` section of the base configuration
-for `modeldir`, `exe`, `license`, and `init`. The init file must contain a
-`[model34]` section with `nwel` and `nlayers`. On Linux, an `init` path ending in
-`_init.txt` is resolved to the corresponding `_linux_init.txt` file. The model
-directory must also contain the reference and well-scenario run templates.
+The abstraction, digit, drainage and groundwater-model processes use a named
+model section in the base configuration for `modeldir`, `exe`, `bnd`, `license`,
+and `init`. The init file contains the corresponding section with model settings:
+`nlayers`, and, as applicable, `nwel`, `ndrn`, `buffer`, and `pathtopbots`.
+Model selection is currently fixed in each process. On Linux, an `init` path
+ending in `_init.txt` is resolved to the corresponding `_linux_init.txt` file.
+Each model directory must also contain the process-specific run templates.
+The digit process additionally requires SDL top and bottom files and AHN data.
 
 # usage (local)
 For basic deployment of a PyWPS on flask you should:

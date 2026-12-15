@@ -52,6 +52,7 @@ from processes.brl_utils_vector import *
 class WpsBRLWatercourse(Process):
 
 	def __init__(self):
+		"""Register the watercourse-selection WPS inputs and output."""
 		# Input [in json format ]
 		inputs = [ComplexInput('geojson_area', 'Area of interest', 
                          [Format('application/json')], abstract="Complex input abstract", )]
@@ -77,6 +78,15 @@ class WpsBRLWatercourse(Process):
 
 	## MAIN
 	def _handler(self, request, response):
+		"""Select watercourses within a requested area.
+
+		Args:
+			request: PyWPS request containing ``geojson_area``.
+			response: Response whose ``output_json`` field is populated.
+
+		Returns:
+			The populated response with the selection or an error message.
+		"""
 		try:
 			# Read configuration
 			cf = read_config()

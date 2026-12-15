@@ -61,12 +61,14 @@ from processes.brl_utils_geoserver import load2geoserver, handleoutput
 
 
 def createrandstring():
+    """Return a random string of 8 to 14 ASCII letters."""
     allchar = string.ascii_letters
     randstr = "".join(choice(allchar) for x in range(randint(8, 14)))
     return randstr
 
 
 def mkTempDir(tmpdir):
+    """Create and return a randomly named directory inside ``tmpdir``."""
     # Temporary folder setup, because of permission issues this alternative has been created
     # modeldir=tempfile.mkdtemp()
     foldername = createrandstring().lower()
@@ -76,6 +78,13 @@ def mkTempDir(tmpdir):
 
 
 def setupModelRUNscenario(modeltmpdir, modelextent, template_run):
+    """Write a scenario runfile and return its path.
+
+    Args:
+        modeltmpdir: Output directory and scenario input location.
+        modelextent: Lower-left and upper-right coordinates.
+        template_run: Path to the runfile template.
+    """
     # Read template
     print("template scenariorunfile exists:", os.path.isfile(template_run))
     # template_run = r"D:\projecten\datamanagement\rws\BasisRivierbodemLigging\wps_brl_modelling\model\nhi_template_nt.run"
@@ -102,6 +111,14 @@ def setupModelRUNscenario(modeltmpdir, modelextent, template_run):
 
 
 def setupModelRUNscenario_generic(modeltmpdir, modelextent, template_run, rfDict):
+    """Write a water-system scenario runfile and return its path.
+
+    Args:
+        modeltmpdir: Directory for the generated runfile.
+        modelextent: Lower-left and upper-right model coordinates.
+        template_run: Path to the runfile template.
+        rfDict: River conductance, stage, bottom and infiltration entries.
+    """
     # Read template
 
     # template_run = r"D:\projecten\datamanagement\rws\BasisRivierbodemLigging\wps_brl_modelling\model\nhi_template_nt.run"
@@ -129,6 +146,14 @@ def setupModelRUNscenario_generic(modeltmpdir, modelextent, template_run, rfDict
 
 
 def setupModelRUNReferentie(modeltmpdir, modelextent, template_run, outres):
+    """Write a reference runfile and return its path.
+
+    Args:
+        modeltmpdir: Directory for the generated runfile.
+        modelextent: Lower-left and upper-right model coordinates.
+        template_run: Path to the runfile template.
+        outres: Output grid resolution.
+    """
     # Read template
     with open(template_run, "r") as myfile:
         data = myfile.read()
@@ -153,6 +178,7 @@ def setupModelRUNReferentie(modeltmpdir, modelextent, template_run, outres):
     return runfile
 
 def runModel(exe, runfile):
+    """Run executable ``exe`` with ``runfile`` and return None."""
     currentdir = os.getcwd()
     print("currentdir:", currentdir)
     if os.name != "nt":
@@ -167,6 +193,20 @@ def runModel(exe, runfile):
 
 
 def adjustrivpackage_generic(cf, extent, measDict, modeltmpdir, modeldir, tmpdir, outres):
+    """Adjust river inputs for measures and prepare scenario runfile entries.
+
+    Args:
+        cf: ConfigParser containing river system settings.
+        extent: Lower-left and upper-right model coordinates.
+        measDict: Indexed measure properties and polygons.
+        modeltmpdir: Directory for modified IDFs.
+        modeldir: Directory containing original model inputs.
+        tmpdir: Temporary directory.
+        outres: Grid resolution used to rasterize measures.
+
+    Returns:
+        Dictionary of runfile entries keyed by river input variable.
+    """
     ppref = '***** ' + adjustrivpackage_generic.__name__
     # flag to switch to resistance-based input with backwards compatibility.
     # In the future, this flag could be removed since all input would
@@ -353,6 +393,18 @@ def adjustrivpackage_generic(cf, extent, measDict, modeltmpdir, modeldir, tmpdir
     return rfDict
 
 def setupgwmodelandrun(cf, extent, measDict, outres, scen0):
+    """Prepare and run a reference or water-system scenario.
+
+    Args:
+        cf: ConfigParser containing model and temporary directory settings.
+        extent: Lower-left and upper-right model coordinates.
+        measDict: Indexed measure properties and polygons.
+        outres: Output grid resolution.
+        scen0: True for the reference run; False for the scenario.
+
+    Returns:
+        Path to the model's temporary output directory.
+    """
     tmpdir = cf.get("wps", "tmp")
     rfPref = 'nhi_scenario_watersystem'
    
@@ -417,8 +469,14 @@ def setupgwmodelandrun(cf, extent, measDict, outres, scen0):
 
 
 def mainHandler(json_string):
-    """
-    successor of brl_utils_imod, there's no waters id anymore, but geojson incl. measures
+    """Run and publish the effects of water-system measures.
+
+    Args:
+        json_string: GeoJSON FeatureCollection string with polygons and measure
+            properties.
+
+    Returns:
+        A JSON string containing result folders or an error message.
     """
     
     # call loguseractivity

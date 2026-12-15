@@ -45,7 +45,7 @@ import xarray as xr
 from pathlib import Path
 import re
 
-from processes.brl_utils import read_config
+from processes.brl_utils import read_config, read_model_config
 
 import logging
 LOGGER= logging.getLogger("PYWPS")
@@ -72,6 +72,16 @@ K_AQUIFER = 1.0 #day
 #     return cf
 
 def collapseLayers(da, method):
+    """Combine pairs of layers using a sum or minimum.
+
+    Args:
+        da: xarray DataArray with a numeric ``layer`` coordinate.
+        method: Either ``'sum'`` or ``'min'``.
+
+    Returns:
+        An aggregated DataArray, or None for an unsupported method. For sums,
+        nonpositive results are masked.
+    """
     da = da.copy()
     da["layer"] = (0.5 * (da["layer"] - 1)).astype(int) + 1
     if method == 'sum':
@@ -82,6 +92,11 @@ def collapseLayers(da, method):
         return da
 
 def testing():
+    """Run the example excavation using local configuration and hard-coded data.
+
+    Returns:
+        None. The example writes its output through ``deepenlake``.
+    """
     from shapely.geometry.polygon import Polygon
     from shapely import wkt
     import geopandas as gpd
@@ -97,34 +112,55 @@ def testing():
     gdf = gpd.GeoDataFrame(df,geometry=gs, crs="EPSG:28992")
     polygon = gdf
 
-    deepenlake(cf, gdf, depth, resultpath)   #scenarios reference dir path
+    cfm = read_model_config(cf.get('model34', 'init'))
+    deepenlake(cf, gdf, depth, resultpath, 'model34', cfm.get('model34', 'pathtopbots'))
 
 def shapefiletowkt(polygon):
+    """Wrap a Shapely geometry and its WKT representation in an RD GeoDataFrame.
+
+    Args:
+        polygon: Shapely geometry in EPSG:28992.
+
+    Returns:
+        GeoDataFrame containing the geometry and its ``wkt`` column.
+    """
     from shapely.geometry.polygon import Polygon
     from shapely import wkt 
     import geopandas as gpd
     import pandas as pd
     #polygon = wkt.loads(awktpoly)
-    from shapely.wkt import dumps                  # check this change by Gerrit 13-12-2024
-
-    #df = pd.DataFrame({'wkt':[polygon.to_wkt()]}) # check this change by Gerrit 13-12-2024
-    df = pd.DataFrame({'wkt':[dumps(polygon)]})    # check this change by Gerrit 13-12-2024
+    from shapely.wkt import dumps                  
+    df = pd.DataFrame({'wkt':[dumps(polygon)]})
     gs = gpd.GeoSeries(polygon)
     gdf = gpd.GeoDataFrame(df,geometry=gs, crs="EPSG:28992")
     return gdf
 
+def deepenlake(cf, polygon, depth, resultpath, model, pathtopbots):
+    """Write excavation-adjusted resistances and lake bottoms as IDFs.
 
-def deepenlake(cf, polygon, depth, resultpath):
+    Args:
+        cf: Base ConfigParser containing the selected model directory.
+        polygon: Shapely geometry delimiting the excavation in EPSG:28992.
+        depth: Amount to lower the lake bottom, in metres.
+        resultpath: Output directory for adjusted model inputs.
+        model: Name of the model section in ``cf``.
+        pathtopbots: Layer directory relative to the model directory.
+
+    Returns:
+        The supplied output directory path.
+
+    Raises:
+        FileNotFoundError: If the layer directory does not exist.
+    """
     # get modellayers location from cf
 
     polygon = shapefiletowkt(polygon)
 
-    basepath = cf.get('Model','modeldir')
+    basepath = cf.get(model,'modeldir')
     print(basepath)
-    if os.path.isdir(basepath):
-        pathtopbots = os.path.join(basepath,'lagenmodel')
+    pathtopbots = os.path.join(basepath, pathtopbots)
     if not os.path.isdir(pathtopbots):
-        return None
+        raise FileNotFoundError(f"Layer directory not found: {pathtopbots}")
     else:
         print(pathtopbots)
 

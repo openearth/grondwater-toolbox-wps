@@ -52,6 +52,7 @@ from processes.brl_modelprofile import mainHandler
 class WpsBRLmodelprofile(Process):
 
 	def __init__(self):
+		"""Register the model-profile WPS inputs and output."""
 		# Input [in json format ]
 		inputs = [ComplexInput('geojson_point', 'Area of interest', 
                          [Format('application/json')], abstract="Complex input abstract", )]
@@ -77,6 +78,10 @@ class WpsBRLmodelprofile(Process):
 
 	## MAIN
 	def _handler(self, request, response):
+		"""Extract a profile for ``request`` and return the populated ``response``.
+
+		The request supplies ``geojson_point``; errors are returned as JSON.
+		"""
 		try:
 			# Read input
 			point_jsonstr = request.inputs["geojson_point"][0].data

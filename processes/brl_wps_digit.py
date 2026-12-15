@@ -51,6 +51,7 @@ from processes.brl_digit import mainHandler
 
 class WpsBRLDigit(Process):
     def __init__(self):
+        """Register the excavation WPS inputs and output."""
         # Input [in json format ]
         inputs = [
             ComplexInput(
@@ -86,6 +87,10 @@ class WpsBRLDigit(Process):
 
     ## MAIN
     def _handler(self, request, response):
+        """Run excavation for ``request`` and return the populated ``response``.
+
+        The request supplies ``json_inputs``; errors are returned as JSON.
+        """
         try:
             # Read input
 

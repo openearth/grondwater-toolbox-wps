@@ -40,12 +40,27 @@ LOGGER= logging.getLogger("PYWPS")
 
 # Get a unique temporary file
 def tempfile(tempdir, typen, extension):
+    """Return a timestamp-based path under ``tempdir`` without creating a file.
+
+    Args:
+        tempdir: Parent directory.
+        typen: Filename prefix.
+        extension: Filename suffix, including any desired dot.
+
+    Returns:
+        The constructed path as a string.
+    """
     fname = typen + str(time.time()).replace(".", "")
     return os.path.join(tempdir, fname + extension)
 
 
 # Read default configuration from file
 def read_config():
+    """Read the platform-specific base configuration.
+
+    Returns:
+        A ConfigParser, or None if reading raises an exception.
+    """
     # Default config file (relative path, does not work on production, weird)
     if os.name == "nt":
         devpath = r"C:\develop\grondwater-toolbox-wps\processes"
@@ -68,12 +83,17 @@ def read_config():
 
 
 def read_model_config(cffile):
-    """Resolve executable settings and model schematization settings.
+    """Read model settings from an init file.
 
-    Model-specific executable settings come from a named section such as
-    ``[model34]``. Schematization settings come from ``<modeldir>/<name>_init.txt``.
-    The returned ConfigParser contains those values in a compatibility ``[Model]``
-    section, so existing tools need no separate code path for model variants.
+    Args:
+        cffile: Init file path; on non-Windows systems ``_init`` is replaced
+            with ``_linux_init`` and backslashes are converted to slashes.
+
+    Returns:
+        A ConfigParser, or None if reading raises an exception.
+
+    Raises:
+        ValueError: If the resolved file does not exist.
     """
     if os.name != "nt":
         cffile = cffile.replace("\\", "/")
@@ -91,6 +111,7 @@ def read_model_config(cffile):
     return cf
 
 def gettmpdir():
+    """Return the operating system's temporary-directory path."""
     import tempfile
 
     tmpdir = tempfile.gettempdir()
@@ -99,6 +120,15 @@ def gettmpdir():
 
 # function to sftp files to server using SSH credentials
 def sftpfiles(cf, gtifpath):
+    """Upload a file to the configured GeoServer SSH directory.
+
+    Args:
+        cf: ConfigParser with GeoServer SSH settings.
+        gtifpath: Local file to upload.
+
+    Returns:
+        Destination path on the remote server.
+    """
     import paramiko
 
     transport = paramiko.Transport((cf.get("GeoServer", "ssh_url"), 22))
@@ -117,6 +147,14 @@ def sftpfiles(cf, gtifpath):
 
 # Read input [common parameters]
 def read_input(request):
+    """Parse model setup and watercourse identifier from a PyWPS request.
+
+    Args:
+        request: Request containing ``model_setup`` and ``waters_identifier``.
+
+    Returns:
+        A tuple of parsed setup data and the stripped identifier string.
+    """
     setup_jsonstr = request.inputs["model_setup"][0].data
     model_setup = json.loads(setup_jsonstr)
     waters_id = request.inputs["waters_identifier"][0].data.strip()
@@ -126,6 +164,16 @@ def read_input(request):
 
 # Write output
 def write_output(cf, wmslayer, defstyle="brl"):
+    """Serialize a WMS layer response.
+
+    Args:
+        cf: ConfigParser providing the GeoServer WMS URL.
+        wmslayer: Layer name used when ``defstyle`` is ``'brl'``.
+        defstyle: Requested style; other values use the hard-coded fallback.
+
+    Returns:
+        JSON string containing the layer URL, name and style.
+    """
     res = dict()
     url = ""
     # TODO the output will compromise 7 layers, of the 7 heads.
@@ -146,6 +194,16 @@ def write_output(cf, wmslayer, defstyle="brl"):
 
 
 def write_output_multiple(cf, layer, defstyle="brl"):
+    """Serialize seven groundwater-head layer descriptors.
+
+    Args:
+        cf: ConfigParser providing the GeoServer WMS URL.
+        layer: Layer value printed for diagnostics; not used in the response.
+        defstyle: Currently unused.
+
+    Returns:
+        JSON string containing seven layer descriptors.
+    """
     print("output is", layer)
     res = []
     baseUrl = cf.get("GeoServer", "wms_url")
@@ -172,7 +230,9 @@ def loguseractivity(toolname):
     from datetime import datetime
 
     # very basic logging
-    log_dir = '/opt/pywps/logs' if os.name != 'nt' else './logs'
+    log_dir = '/opt/pywps/logs' 
+    if os.name == 'nt':
+        log_dir = './logs'
     fn = os.path.join(log_dir, 'user_activity.log')
     # write (append) to toolname with datetime to the logfile
     with open(fn, 'a+') as f:
@@ -181,6 +241,14 @@ def loguseractivity(toolname):
     return
 
 def cleanup_pywps_tmp(tmp_dir):
+    """Remove entries inside a PyWPS temporary directory.
+
+    Args:
+        tmp_dir: Directory whose files, links and subdirectories are removed.
+
+    Returns:
+        None. Missing directories and individual deletion failures are printed.
+    """
     if not os.path.exists(tmp_dir):
         print(f"PyWPS tmp directory not found: {tmp_dir}")
         return

@@ -40,6 +40,17 @@ import json
 
 
 def createpointer(modeltmpdir, waters_id, modeldir, tmpdir): # input_config: een lijst met per watersid een lijst met laag, parameter, waarde
+    """Rasterize a selected watercourse extent and intersect it with rivers.
+
+    Args:
+        modeltmpdir: Model working directory; currently unused.
+        waters_id: Selection identifier used to find the extent GeoJSON.
+        modeldir: Directory containing the reference river IDF.
+        tmpdir: Directory containing the extent GeoJSON and temporary shapefile.
+
+    Returns:
+        xarray DataArray containing 1 at selected river cells and NaN elsewhere.
+    """
     # For every waters_id, a pointer is created based on the waters_id_extent.
     # This pointer is saved as waters_id_pointer
     # Set the crs, this doesn't change
@@ -90,6 +101,18 @@ def createpointer(modeltmpdir, waters_id, modeldir, tmpdir): # input_config: een
     return pointer
     
 def adjustrivpackage(modeltmpdir, watersId, lstjsonmeasures, modeldir, tmpdir):
+    """Write river-package inputs adjusted for the requested measures.
+
+    Args:
+        modeltmpdir: Output directory for adjusted IDFs.
+        watersId: Watercourse identifier; currently unused.
+        lstjsonmeasures: Measure dictionaries containing watercourse IDs.
+        modeldir: Directory containing original river inputs.
+        tmpdir: Directory containing selection extent files.
+
+    Returns:
+        None. Adjusted IDFs are written to ``modeltmpdir``.
+    """
     # Possible adjusted parameters: stage, riverbed, conductance
     # Make a copy of the original files of these parameters
     print('adjust riv package')

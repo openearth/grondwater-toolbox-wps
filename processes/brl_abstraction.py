@@ -62,12 +62,14 @@ from processes.brl_utils_vector import roundCoords, transformpointcoords
 from processes.brl_utils_geoserver import load2geoserver, handleoutput
 
 def createrandstring():
+    """Return a random string of 8 to 14 ASCII letters."""
     allchar = string.ascii_letters
     randstr = "".join(choice(allchar) for x in range(randint(8, 14)))
     return randstr
 
 
 def mkTempDir(tmpdir):
+    """Create and return a randomly named directory inside ``tmpdir``."""
     # Temporary folder setup, because of permission issues this alternative has been created
     # modeldir=tempfile.mkdtemp()
     foldername = createrandstring().lower()
@@ -77,6 +79,20 @@ def mkTempDir(tmpdir):
 
 
 def setupModelRUNscenario(modeltmpdir, modelextent, template_run, nwel, anipf, ilay, outres):
+    """Write a well-abstraction scenario runfile.
+
+    Args:
+        modeltmpdir: Directory for the generated runfile.
+        modelextent: Lower-left and upper-right model coordinates.
+        template_run: Path to the scenario template.
+        nwel: Existing well count for the template.
+        anipf: Path to the scenario well IPF.
+        ilay: Layer containing the well.
+        outres: Output grid resolution.
+
+    Returns:
+        Path to the generated runfile.
+    """
     # Read template
     print('in setupmodel run scenario',str(outres))
     with open(template_run, "r") as myfile:
@@ -115,6 +131,7 @@ def setupModelRUNReferentie(modeltmpdir, modelextent, template_run, outres):
         modeltmpdir (string): string to path where reference run is carried out
         modelextent (list): list of list of points
         template_run (string): string with path to template runfile
+        outres: Output grid resolution.
 
     Returns:
         string: string of the path to the filled runfile
@@ -144,6 +161,7 @@ def setupModelRUNReferentie(modeltmpdir, modelextent, template_run, outres):
 
 
 def runModel(exe, runfile):
+    """Run executable ``exe`` with ``runfile`` and return None."""
     currentdir = os.getcwd()
     print("currentdir:", currentdir)
     if os.name != "nt":
@@ -157,6 +175,21 @@ def runModel(exe, runfile):
     os.chdir(currentdir)
 
 def setupgwmodelandrun(cf, model, nwel, modeltmpdir, extent, outres, ipf=None, ilay=None):
+    """Prepare and run an abstraction reference or scenario model.
+
+    Args:
+        cf: Base ConfigParser containing model file paths.
+        model: Model section name.
+        nwel: Existing well count.
+        modeltmpdir: Existing working directory.
+        extent: Lower-left and upper-right model coordinates.
+        outres: Output grid resolution.
+        ipf: Scenario well IPF path, or None for a reference run.
+        ilay: Well layer for a scenario run.
+
+    Returns:
+        None. Model output is written in ``modeltmpdir``.
+    """
     # extent = 5000
     # r"C:\Users\hendrik_gt\AppData\Local\Temp\waters_1573655087489443_extent_rd.geojson"
     # in the tmpdir (is the os tempdir) temp files are stored. Based on the watersId a couple of files are stored
@@ -178,7 +211,7 @@ def setupgwmodelandrun(cf, model, nwel, modeltmpdir, extent, outres, ipf=None, i
             template_run = os.path.join(modeldir, "nhi_referentie.run")
 
     # to make sure imodflow creates output in the target dir, copy de exe and ibound_l1.idf to the modeltmpdir.
-    lstfiles = [cf.get(model, "exe"), "ibound_l1.idf", cf.get(model, "license")]
+    lstfiles = [cf.get(model, "exe"), cf.get(model, "bnd"), cf.get(model, "license")]
     sp = os.path.dirname(lstfiles[0])
     # copy the exe to modeltmpdir
     exe = os.path.join(modeltmpdir, os.path.basename(lstfiles[0]))
@@ -193,10 +226,13 @@ def setupgwmodelandrun(cf, model, nwel, modeltmpdir, extent, outres, ipf=None, i
                 print("not able to copy ", dll)
 
     print("org exe path: ", cf.get(model, "exe"))
-    copyfile(lstfiles[0], exe)
+    for f in lstfiles:
+        copyfile(f, os.path.join(modeltmpdir, os.path.basename(f)))
+    # copyfile(lstfiles[0], exe)
     # copy ibound to modeltmpdir
-    copyfile(os.path.join(sp, lstfiles[1]), os.path.join(modeltmpdir, lstfiles[1]))
-    copyfile(os.path.join(sp, lstfiles[2]), os.path.join(modeltmpdir, lstfiles[2]))
+    #copyfile(os.path.join(sp, lstfiles[1]), os.path.join(modeltmpdir, lstfiles[1]))
+    #copyfile(os.path.join(sp, lstfiles[2]), os.path.join(modeltmpdir, lstfiles[2]))
+
     # the function setupModelRUN creates a runfile based on the given parameters, extent and factor of change
     if ipf is not None:
         print("scenario ipf", ipf)
@@ -219,6 +255,9 @@ def createIPF(wdir, scenario):
     Args:
         wdir (string): temporary directory where IPF is stored with given parameters
         scenario (list): list with xrd, yrd, layer, abstraction amount
+
+    Returns:
+        Path to the written well IPF.
     """
     xrd = scenario[0]
     yrd = scenario[1]
@@ -239,19 +278,26 @@ def createIPF(wdir, scenario):
     return anipf
 
 def prioritize_item(item, lst):
+    """Return ``lst`` with one occurrence of ``item`` at the front.
+
+    Other occurrences are removed. If absent, return the original list.
+    """
     if item in lst:
         return [item] + [i for i in lst if i != item]
     else:
         return lst
     
 def mainHandler(point_json):
-    """_summary_
+    """Run and publish a groundwater abstraction calculation.
 
     Args:
-        point_json (_type_): _description_
+        point_json: GeoJSON FeatureCollection string whose first feature has
+            point geometry and ``area``, ``layer``, ``outres`` and
+            ``abstraction`` properties.
 
     Returns:
-        _type_: _description_
+        A JSON string of result folders or null. A nonnumeric abstraction
+        produces an unencoded error message string.
     """
 
     # call loguseractivity
@@ -270,7 +316,7 @@ def mainHandler(point_json):
     point = point_gjson["features"][0]["geometry"]
     # model = point_gjson['features'][0]['features'].get('model', 'lhm433') this is future work
     model = 'model34'  # it works for the old model..... 
-
+    model = 'model433'
 
     aoi = point_gjson["features"][0]["properties"]["area"]
     ilay = point_gjson["features"][0]["properties"]["layer"]

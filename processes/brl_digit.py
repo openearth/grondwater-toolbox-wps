@@ -43,7 +43,7 @@ from collections import defaultdict
 # conda packages
 
 # local scripts (abbrieviation used to be from processes.brl_utils import!)
-from processes.brl_utils import read_config, loguseractivity
+from processes.brl_utils import read_config, read_model_config, loguseractivity
 from processes.brl_utils_vector import transformpolygon, createmodelextent
 from processes.brl_utils_geoserver import load2geoserver, handleoutput
 from processes.brl_utils_digit import deepenlake
@@ -78,6 +78,19 @@ def mkTempDir(tmpdir):
 
 
 def setupModelRUNscenario(modeltmpdir, modelextent, template_run, dirinputs, nwel, ilay):
+    """Write an excavation scenario runfile.
+
+    Args:
+        modeltmpdir: Directory in which to write the runfile.
+        modelextent: Lower-left and upper-right model coordinates.
+        template_run: Path to the format-string template.
+        dirinputs: Directory containing adjusted scenario inputs.
+        nwel: Well count; currently unused.
+        ilay: Selected layer; currently unused.
+
+    Returns:
+        Path to the generated runfile.
+    """
     # Read template
     with open(template_run, "r") as myfile:
         data = myfile.read()
@@ -110,6 +123,7 @@ def setupModelRUNReferentie(modeltmpdir, modelextent, template_run, outres=250):
         modeltmpdir (string): string to path where reference run is carried out
         modelextent (list): list of list of points
         template_run (string): string with path to template runfile
+        outres: Output grid resolution.
 
     Returns:
         string: string of the path to the filled runfile
@@ -138,6 +152,7 @@ def setupModelRUNReferentie(modeltmpdir, modelextent, template_run, outres=250):
 
 
 def runModel(exe, runfile):
+    """Run executable ``exe`` with ``runfile`` and return None."""
     currentdir = os.getcwd()
 
     if os.name != "nt":
@@ -150,13 +165,28 @@ def runModel(exe, runfile):
     process = subprocess.run(args, shell=False, check=True)
     os.chdir(currentdir)
 
-def setupgwmodelandrun(cf, modeltmpdir, extent, scen, dirinputs=None, ilay=None):
+def setupgwmodelandrun(cf, model, nwel, modeltmpdir, extent, scen, dirinputs=None, ilay=None):
+    """Prepare and run the reference or excavation model.
+
+    Args:
+        cf: Base ConfigParser containing executable and input paths.
+        model: Model section name in ``cf``.
+        nwel: Well count passed to the scenario runfile writer.
+        modeltmpdir: Existing directory for run files and output.
+        extent: Lower-left and upper-right model coordinates.
+        scen: Whether to run the excavation scenario.
+        dirinputs: Directory of modified inputs for the scenario.
+        ilay: Scenario layer passed to the runfile writer.
+
+    Returns:
+        None. Model output is written in ``modeltmpdir``.
+    """
     # in the tmpdir (is the os tempdir) temp files are stored. Based on the watersId a couple of files are stored
     # tmpdir = gettmpdir()
     # tmpdir = cf.get('wps', 'tmp')
 
     # get the directory from the config file where the template is stored
-    modeldir = cf.get("Model", "modeldir")
+    modeldir = cf.get(model, "modeldir")
     if os.name == "nt":
         if scen:
             template_run = os.path.join(modeldir, "nhi_scenario_digit_nt.run")
@@ -169,7 +199,7 @@ def setupgwmodelandrun(cf, modeltmpdir, extent, scen, dirinputs=None, ilay=None)
             template_run = os.path.join(modeldir, "nhi_referentie.run")
 
     # to make sure imodflow creates output in the target dir, copy de exe and ibound_l1.idf to the modeltmpdir.
-    lstfiles = [cf.get("Model", "exe"), "ibound_l1.idf", cf.get("Model", "license")]
+    lstfiles = [cf.get(model, "exe"), cf.get(model, "bnd"), cf.get(model, "license")]
     sp = os.path.dirname(lstfiles[0])
     # copy the exe to modeltmpdir
     exe = os.path.join(modeltmpdir, os.path.basename(lstfiles[0]))
@@ -183,16 +213,10 @@ def setupgwmodelandrun(cf, modeltmpdir, extent, scen, dirinputs=None, ilay=None)
             else:
                 print("not able to copy ", dll)
 
-    try:
-        copyfile(lstfiles[0], exe)
-        # copy ibound to modeltmpdir
-        copyfile(os.path.join(sp, lstfiles[1]), os.path.join(modeltmpdir, lstfiles[1]))
-        copyfile(os.path.join(sp, lstfiles[2]), os.path.join(modeltmpdir, lstfiles[2]))
-    except Exception as e:
-        print("Error with copying files!:", e)
+    for f in lstfiles:
+        copyfile(f, os.path.join(modeltmpdir, os.path.basename(f)))
     # the function setupModelRUN creates a runfile based on the given parameters, extent and factor of change
     if scen:
-        nwel = int(cf.get("Model", "nwel"))
         runfile = setupModelRUNscenario(
             modeltmpdir, extent, template_run, dirinputs, nwel, ilay)
     else:
@@ -207,17 +231,14 @@ def setupgwmodelandrun(cf, modeltmpdir, extent, scen, dirinputs=None, ilay=None)
 
 
 def mainHandler(json_string):
-    """Prepares all the input for the calculation of the effect of an dig exercise in primary system of waterways in the NL
+    """Calculate and publish the effects of an excavation.
 
     Args:
-        json_string (string): Input from the wps part. Content should be:
-        - geojson area
-        - depth
-        - layer
-        -
+        json_string: GeoJSON FeatureCollection string. The first feature must
+            supply polygon geometry and ``area``, ``depth`` and ``layer`` properties.
 
     Returns:
-        json: json representation of a dictionary with lists of layers per item (i.e. Groundwater heads, fluxes)
+        A list of result folder descriptors, or None if result processing fails.
     """
     # call loguseractivity
     loguseractivity('process digit')
@@ -226,6 +247,11 @@ def mainHandler(json_string):
 
     cf = read_config()
     areajson = geojson.loads(json_string)
+    # model = areajson['features'][0]['features'].get('model', 'lhm433') this is future work
+    model = 'model34'
+    cfm = read_model_config(cf.get(model, "init"))
+    nwel = cfm.getint(model, "nwel")
+    nlayers = cfm.getint(model, "nlayers")
     
     # read the essentials
     polygon = areajson["features"][0]["geometry"]
@@ -246,27 +272,20 @@ def mainHandler(json_string):
     # prepare the reference model
     # prepare modeltmpdir for the reference run, make sure you use nhi_refenentie_nt.run
     reftmpdir = mkTempDir(cf.get("wps", "tmp"))
-    try:
-        setupgwmodelandrun(cf, reftmpdir, modelextent, False)
-    except Exception as e:
-        print("Error during calculation model reference!:", e)
+    setupgwmodelandrun(cf, model, nwel, reftmpdir, modelextent, False)
 
     # prepare modeltmpdir for the scenario and create scenario
     # with the paths specified by deepenlake
     modeltmpdir = mkTempDir(cf.get("wps", "tmp"))
-    dirinputs = deepenlake(cf, tpoly, depth, modeltmpdir)
+    dirinputs = deepenlake(cf, tpoly, depth, modeltmpdir, model, cfm.get(model, "pathtopbots"))
     print('dirinputs',dirinputs)
-    try:
-        print('setupgwmodelandrun scenario modeltmpdir',modeltmpdir)
-        setupgwmodelandrun(cf, modeltmpdir, modelextent, True, dirinputs, ilay)
-    except Exception as e:
-        print("abs - Error during calculation model reference!:", e)
+    print('setupgwmodelandrun scenario modeltmpdir',modeltmpdir)
+    setupgwmodelandrun(cf, model, nwel, modeltmpdir, modelextent, True, dirinputs, ilay)
 
     # # # calculate the difference map, convert to GTIFF and load into geoserver
     # # bear in mind, this should be done for all layers
     resultpath = cf.get("GeoServer", "resultpath")
     baseUrl = cf.get("GeoServer", "wms_url")
-    nlayers = int(cf.get("Model", "nlayers"))
     res_dict = defaultdict(lambda: defaultdict(list))
     try:
         dctresults = handleoutput(nlayers, modeltmpdir, reftmpdir, modeltmpdir)

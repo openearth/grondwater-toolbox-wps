@@ -53,7 +53,7 @@ import logging
 
 
 # local scripts
-from processes.brl_utils import write_output, read_config, loguseractivity
+from processes.brl_utils import write_output, read_config, read_model_config, loguseractivity
 from processes.brl_utils_raster import rasterstats_qubic
 from processes.brl_utils_vector import createpointer, createmodelextent_multiple, definetotalextent_from_polylist, transformpolygon
 from processes.brl_utils_geoserver import load2geoserver, handleoutput
@@ -61,6 +61,20 @@ from processes.brl_utils_geoserver import load2geoserver, handleoutput
 LOGGER= logging.getLogger("PYWPS")
 
 def create_drn_input(modeltmpdir, measDict, measDictMap, modeldir, tmpdir, extent, outres):
+    """Write drain rasters and prepare the corresponding runfile entries.
+
+    Args:
+        modeltmpdir: Output directory for drain IDFs.
+        measDict: Indexed measure properties including RD polygons.
+        measDictMap: Maps ``layer``, ``bodc`` and ``bodh`` to measure keys.
+        modeldir: Model directory, printed for diagnostics.
+        tmpdir: Temporary directory, printed for diagnostics.
+        extent: Lower-left and upper-right model coordinates.
+        outres: Output grid resolution.
+
+    Returns:
+        Dictionary of conductance, bottom and concentration runfile entries.
+    """
     print('create_drn_input', modeltmpdir, measDict, measDictMap, modeldir, tmpdir, extent, outres)
     rfDict = {}
     rfDict["cond_lst"] = []
@@ -97,11 +111,13 @@ def create_drn_input(modeltmpdir, measDict, measDictMap, modeldir, tmpdir, exten
     return rfDict    
 
 def createrandstring():
+    """Return a random string of 8 to 14 ASCII letters."""
     allchar = string.ascii_letters
     randstr = "".join(choice(allchar) for x in range(randint(8, 14)))
     return randstr
 
 def mkTempDir(tmpdir):
+    """Create and return a randomly named directory inside ``tmpdir``."""
     # Temporary folder setup, because of permission issues this alternative has been created
     # modeldir=tempfile.mkdtemp()
     foldername = createrandstring().lower()
@@ -110,6 +126,19 @@ def mkTempDir(tmpdir):
     return modeltmpdir
 
 def setupModelRUNscenario(modeltmpdir, rfDict, ndrn, modelextent, template_run, outres):
+    """Write a drainage scenario runfile.
+
+    Args:
+        modeltmpdir: Output directory for the runfile.
+        rfDict: Lists of drain conductance, bottom and concentration entries.
+        ndrn: Number of existing drain systems.
+        modelextent: Lower-left and upper-right model coordinates.
+        template_run: Path to the scenario template.
+        outres: Output grid resolution.
+
+    Returns:
+        Path to the generated runfile.
+    """
     # the new number of drains
     ndrn_new = ndrn + len(rfDict["cond_lst"])
     # Read template
@@ -140,6 +169,14 @@ def setupModelRUNscenario(modeltmpdir, rfDict, ndrn, modelextent, template_run, 
     return runfile
 
 def setupModelRUNReferentie(modeltmpdir, modelextent, template_run, outres):
+    """Write a reference runfile and return its path.
+
+    Args:
+        modeltmpdir: Output directory for the runfile.
+        modelextent: Lower-left and upper-right model coordinates.
+        template_run: Path to the reference template.
+        outres: Output grid resolution.
+    """
     # Read template
     with open(template_run, "r") as myfile:
         data = myfile.read()
@@ -163,6 +200,7 @@ def setupModelRUNReferentie(modeltmpdir, modelextent, template_run, outres):
 
 
 def runModel(exe, runfile):
+    """Run executable ``exe`` with ``runfile`` and return None."""
     currentdir = os.getcwd()
     print("currentdir:", currentdir)
     if os.name != "nt":
@@ -175,11 +213,26 @@ def runModel(exe, runfile):
     print("done:", process.returncode, process.stdout, process.stderr)
     os.chdir(currentdir)
 
-def setupgwmodelandrun(cf, extent, measDict, measDictMap, outres, scen0):
+def setupgwmodelandrun(cf, model, ndrn, extent, measDict, measDictMap, outres, scen0):
+    """Prepare and run a reference or drainage scenario.
+
+    Args:
+        cf: Base ConfigParser containing model paths and temporary directory.
+        model: Model section name.
+        ndrn: Number of existing drain systems.
+        extent: Lower-left and upper-right model coordinates.
+        measDict: Indexed measure properties and polygons.
+        measDictMap: Mapping from drain input names to measure keys.
+        outres: Output grid resolution.
+        scen0: True for the reference run; False for the scenario.
+
+    Returns:
+        Path to the model's temporary output directory.
+    """
     tmpdir = cf.get("wps", "tmp")
 
     # get the directory from the config file where the template is stored
-    modeldir = cf.get("Model", "modeldir")
+    modeldir = cf.get(model, "modeldir")
 
     if os.name == "nt":
         if scen0:
@@ -198,7 +251,7 @@ def setupgwmodelandrun(cf, extent, measDict, measDictMap, outres, scen0):
     modeltmpdir = mkTempDir(tmpdir)
 
     # to make sure imodflow creates output in the target dir, copy de exe and ibound_l1.idf to the modeltmpdir.
-    lstfiles = [cf.get("Model", "exe"), "ibound_l1.idf", cf.get("Model", "license")]
+    lstfiles = [cf.get(model, "exe"), cf.get(model, "bnd"), cf.get(model, "license")]
     sp = os.path.dirname(lstfiles[0])
     # copy the exe to modeltmpdir
     exe = os.path.join(modeltmpdir, os.path.basename(lstfiles[0]))
@@ -212,14 +265,8 @@ def setupgwmodelandrun(cf, extent, measDict, measDictMap, outres, scen0):
             else:
                 print("not able to copy ", dll)
 
-    try:
-        print("org exe path: ", cf.get("Model", "exe"))
-        copyfile(lstfiles[0], exe)
-        # copy ibound to modeltmpdir
-        copyfile(os.path.join(sp, lstfiles[1]), os.path.join(modeltmpdir, lstfiles[1]))
-        copyfile(os.path.join(sp, lstfiles[2]), os.path.join(modeltmpdir, lstfiles[2]))
-    except Exception as e:
-        print("Error with copying files!:", e)
+    for f in lstfiles:
+        copyfile(f, os.path.join(modeltmpdir, os.path.basename(f)))
     # the function setupModelRUN creates a runfile based on the given parameters, extent and factor of change
     if scen0:
         runfile = setupModelRUNReferentie(modeltmpdir, extent, template_run, outres)
@@ -229,13 +276,23 @@ def setupgwmodelandrun(cf, extent, measDict, measDictMap, outres, scen0):
         rfDict = create_drn_input(modeltmpdir, measDict, measDictMap, modeldir, tmpdir, extent, outres)
         # create scen runfile
         print(modeltmpdir, extent, template_run)
-        ndrn = int(cf.get("Model", "ndrn"))
         runfile = setupModelRUNscenario(modeltmpdir, rfDict, ndrn, extent, template_run, outres)
     # run the model with the copied exe
     runModel(exe, runfile)
     return modeltmpdir
 
 def mainHandler(json_string):
+    """Run and publish a drainage scenario.
+
+    Args:
+        json_string: GeoJSON FeatureCollection string containing drainage
+            polygons and their ``layer``, ``drn_res`` and ``drn_bodh``
+            properties. The first feature also supplies ``outres``.
+
+    Returns:
+        JSON string containing result layers and water statistics, or JSON null
+        if result processing fails.
+    """
     # example json_string:
     # {"type": "FeatureCollection","name": "test_drainage","crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },"features": [{ "type": "Feature", "properties": { "fid": 1, "id": 1, "layer": 1, "drn_res": 0.1, "drn_bodh": -1.0, "outres": 25, "buffer": 1000}, "geometry": { "type": "Polygon", "coordinates": [ [ [ 6.156277399770034, 52.176580968463142 ], [ 6.144994026135112, 52.172730059457152 ], [ 6.152601459519871, 52.165249248498547 ], [ 6.165923192478923, 52.169621072903709 ], [ 6.165923192478923, 52.169621072903709 ], [ 6.156277399770034, 52.176580968463142 ] ] ] } },{ "type": "Feature", "properties": { "fid": 2, "id": 2, "layer": 2, "drn_res": 0.01, "drn_bodh": -5.0, "outres": 25, "buffer": 1000}, "geometry": { "type": "Polygon", "coordinates": [ [ [ 6.163015019979431, 52.163635417180721 ], [ 6.155382824357055, 52.158334542860608 ], [ 6.159790787936715, 52.150517307127558 ], [ 6.170599714815764, 52.149613640671049 ], [ 6.17238649730023, 52.163276133533046 ], [ 6.17238649730023, 52.163276133533046 ], [ 6.163015019979431, 52.163635417180721 ] ] ] } }]}
     # Read configuration
@@ -247,10 +304,15 @@ def mainHandler(json_string):
 
     # read the json string
     areajson = geojson.loads(json_string)
+    # model = areajson['features'][0]['features'].get('model', 'lhm433') this is future work
+    model = 'model34'
+    cfm = read_model_config(cf.get(model, "init"))
+    buf = cfm.getfloat(model, "buffer")
+    ndrn = cfm.getint(model, "ndrn")
+    nlayers = cfm.getint(model, "nlayers")
 
     # reproject polygon to 28992 and determine the extent
     polyList = transformpolygon(json_string, "EPSG:4326", "EPSG:28992")
-    buf = float(cf.get("Model", "buffer"))
     outres = areajson['features'][0]['properties']['outres']
     extent = definetotalextent_from_polylist(polyList, buf, outres)
 
@@ -268,20 +330,13 @@ def mainHandler(json_string):
     measDictMap['bodh']  = 'drn_bodh'
 
     # execute scenario 0 first, perhaps should be done in parallel process
-    try:
-        refruntmpdir = setupgwmodelandrun(cf, extent, measDict, measDictMap, outres, True)
-    except Exception as e:
-        print("Error during calculation model reference!:", e)
-    try:
-        scenruntmpdir = setupgwmodelandrun(cf, extent, measDict, measDictMap, outres, False)
-    except Exception as e:
-        print("Error during calculation model scenario!:", e)
+    refruntmpdir = setupgwmodelandrun(cf, model, ndrn, extent, measDict, measDictMap, outres, True)
+    scenruntmpdir = setupgwmodelandrun(cf, model, ndrn, extent, measDict, measDictMap, outres, False)
 
     # calculate the difference map, convert to GTIFF and load into geoserver
     # bear in mind, this should be done for all layers
     resultpath = cf.get("GeoServer", "resultpath")
     baseUrl = cf.get("GeoServer", "wms_url")
-    nlayers = int(cf.get("Model", "nlayers"))
     resstat = None
 
     try:
@@ -292,7 +347,6 @@ def mainHandler(json_string):
             lstresults = dctresults[output][0]
             
             # Calculate the waterneed
-            ndrn = int(cf.get("Model", "ndrn"))
             resstat = 0.
             for ipoly in range(npoly):
                 fn = f"{scenruntmpdir}/bdgdrn/bdgdrn_sys{ndrn+ipoly+1}_steady-state_l{measDict[ipoly]['layer']}.idf"

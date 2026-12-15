@@ -45,6 +45,16 @@ LOGGER= logging.getLogger("PYWPS")
 
 
 def createpointer(polygon, extent, cs):
+	"""Rasterize an RD polygon on a grid covering ``extent``.
+
+	Args:
+		polygon: Shapely geometry in EPSG:28992.
+		extent: Lower-left and upper-right coordinate pairs.
+		cs: Grid cell size.
+
+	Returns:
+		Rasterized xarray DataArray.
+	"""
 	xmin = extent[0][0]; ymin = extent[0][1]
 	xmax = extent[1][0]; ymax = extent[1][1]
 	gdf = gpd.GeoDataFrame(geometry=[polygon], crs="EPSG:28992")
@@ -57,6 +67,19 @@ def createpointer(polygon, extent, cs):
 
 # Get roads given an area of interest
 def get_waters(cf, watersId, lines=False):
+	"""Locate a previously saved watercourse selection.
+
+	Args:
+		cf: ConfigParser containing ``Settings.tmpdir``.
+		watersId: Identifier of the selection.
+		lines: Whether to locate its ``_lines.geojson`` file.
+
+	Returns:
+		Path to the existing selection.
+
+	Raises:
+		ValueError: If the selection file does not exist.
+	"""
 	# Check if existing selection exists [caching]
 	if lines:
 		outfname = os.path.join(cf.get('Settings', 'tmpdir'), watersId.rstrip()+'_lines.geojson')
@@ -71,12 +94,22 @@ def get_waters(cf, watersId, lines=False):
 	return outfname
 
 def geojson_to_wkt(geojson_str):
+	"""Return WKT for the geometry in GeoJSON feature string ``geojson_str``."""
 	f = geojson.loads(geojson_str)
 	g = ogr.CreateGeometryFromJson(geojson.dumps(f['geometry']))
 	return g.ExportToWkt()
 
 # Get roads as GeoJSON
 def get_waters_geojson(cf, geojson_str):
+	"""Query intersecting waterways and derive their selection geometry.
+
+	Args:
+		cf: ConfigParser containing PostGIS connection settings.
+		geojson_str: GeoJSON feature in EPSG:4326.
+
+	Returns:
+		GeoJSON strings for intersecting lines, the RD polygon and RD centroid.
+	"""
 	# DB connections
 	engine = create_engine('postgresql+psycopg2://'+cf.get('PostGIS', 'user')
 	+':'+cf.get('PostGIS', 'pass')+'@'+cf.get('PostGIS', 'host')+':'+str(cf.get('PostGIS', 'port'))
@@ -109,6 +142,7 @@ def get_waters_geojson(cf, geojson_str):
 
 # Create a GeoJSON feature from an OGR feature
 def create_feature(g):
+	"""Return a GeoJSON feature dictionary for OGR geometry ``g``."""
 	feat = {
 		'type': 'Feature',
 		'properties': {},
@@ -117,21 +151,22 @@ def create_feature(g):
 	return feat
 
 def roundCoords(px, py, resolution=250):
+	"""Return ``(px, py)`` rounded independently to the specified resolution."""
 	return round(px/resolution)*resolution, round(py/resolution)*resolution
 
 #input is bbox dictionary of coordinates
 # centre point will be calculated and with the centrepoint new extent for modelling will be created
 # and rounded to modelcellsize, bbox_rd is a numpy array with the bounding box
 def createmodelextent(bbox_rd,extent,cellsize=250):
-	"""Convert any arbitrary rectangle box to rounded coordinates
-	   this is necessary for the model, should be rounded according to cellsize		
+	"""Buffer a rectangle and round its corners to the model grid.
 
 	Args:
-		bbox_rd (list/tuple): list of coordinates
-		extent (integer): size of the extent
-		cellsize (integer): cellsize of the model used
+		bbox_rd: Bounds as xmin, ymin, xmax, ymax.
+		extent: Buffer distance added to each side.
+		cellsize: Grid resolution used to round the corners.
+
 	Returns:
-		_type_: list fo coordinates
+		Lower-left and upper-right coordinate pairs.
 	"""    
 	lstx = [bbox_rd[0]]
 	lstx.append(bbox_rd[2])
@@ -148,15 +183,15 @@ def createmodelextent(bbox_rd,extent,cellsize=250):
 # centre point will be calculated and with the centrepoint new extent for modelling will be created
 # and rounded to modelcellsize, bbox_rd is a numpy array with the bounding box
 def createmodelextent_multiple(bbox_rd,extent,cellsize=250):
-	"""Convert any arbitrary rectangle box to rounded coordinates
-	   this is necessary for the model, should be rounded according to cellsize		
+	"""Combine and buffer several rectangles, then round to the model grid.
 
 	Args:
-		bbox_rd (list/tuple): list of coordinates
-		extent (integer): size of the extent
-		cellsize (integer): cellsize of the model used
+		bbox_rd: Four lists containing xmin, ymin, xmax and ymax values.
+		extent: Buffer distance added to each side.
+		cellsize: Grid resolution used to round the corners.
+
 	Returns:
-		_type_: list fo coordinates
+		Lower-left and upper-right coordinate pairs.
 	"""    
 	lstx = bbox_rd[0] + bbox_rd[2] 
 	lsty = bbox_rd[1] + bbox_rd[3]
@@ -172,7 +207,7 @@ def createmodelextent_multiple(bbox_rd,extent,cellsize=250):
 # of postgis with the first request (extract the lines from the database)
 # also an extent file in rd is given
 def definetotalextent(cf,watersId):
-	"""_summary_
+	"""Find a buffered model extent for selected watercourses.
 
 	Args:
 		cf (ConfigParser object): ConfigParser object
@@ -194,6 +229,16 @@ def definetotalextent(cf,watersId):
 	return createmodelextent(bbox_rd,1000,250)
 
 def definetotalextent_from_polylist(polyList, buf, cs):    
+    """Find a buffered, grid-aligned extent around a list of polygons.
+
+    Args:
+        polyList: Shapely polygons in model coordinates.
+        buf: Buffer around the combined bounds.
+        cs: Cell size used to round the extent.
+
+    Returns:
+        Lower-left and upper-right coordinate pairs.
+    """
     npoly = len(polyList)
     bbox_rd = np.empty([npoly,4])
     i = 0
@@ -206,26 +251,16 @@ def definetotalextent_from_polylist(polyList, buf, cs):
 
 # following function converts coordinates from EPSG:4326 - to EPSG:28992
 def transformpointcoords(x,y, epsgin='WGS84',epsgout='EPSG:28992'):
-    """
-    convert point (geojson format) from CRSin to CRSout using pyproj
+    """Transform coordinates between coordinate reference systems.
 
-    Parameters
-    ----------
-    xs  : list
-    	DESCRIPTION.
-		input point list
-    epsgin  : string 
-    	DESCRIPTION.
-     	value representing the epsgcode (ie. epsg:4326 for WGS84)
-    epsgout : string
-    	DESCRIPTION.
-     	value representing the epsgcode (ie. epsg:28992 for RD-New)
+    Args:
+        x: First coordinate in the source CRS axis order.
+        y: Second coordinate in the source CRS axis order.
+        epsgin: Source CRS accepted by pyproj.
+        epsgout: Destination CRS accepted by pyproj.
 
-    Returns
-    -------
-    point : list
-        DESCRIPTION.
-        returns a list of transformed xy coordinates
+    Returns:
+        Tuple of transformed coordinates in the destination CRS axis order.
     """
     from pyproj import Proj,Transformer, CRS
     
@@ -236,12 +271,15 @@ def transformpointcoords(x,y, epsgin='WGS84',epsgout='EPSG:28992'):
     return tpoint
     
 def transformpolygon(ajson,epsgin='EPSG:4326', epsgout='EPSG:28992'):
-	"""Function to transform a vector object in geojson format to any supported spatial reference id
+	"""Transform exterior rings from a GeoJSON FeatureCollection into polygons.
 
 	Args:
-		geojson (_type_): geojson object representing a polygon (line or point should also work actually)
-		epsgin (str, optional): EPGS SRID code to convert from. Defaults to 'EPSG:4326'
-		epsgout (str, optional): EPSG SRID code to convert to. Defaults to 'EPSG:28992'.
+		ajson: GeoJSON FeatureCollection string with polygon features.
+		epsgin: Source CRS accepted by pyproj.
+		epsgout: Destination CRS accepted by pyproj.
+
+	Returns:
+		List of transformed Shapely polygons.
 	"""
 	import pyproj
 	import geojson

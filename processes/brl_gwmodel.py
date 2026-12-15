@@ -58,6 +58,7 @@ from processes.brl_utils_imod import mainHandler
 class WpsBRLGWModel(Process):
 
 	def __init__(self):
+		"""Register the groundwater-model WPS inputs and output."""
 		# Input [in json format ]
 		inputs = [LiteralInput('waters_identifier', 'Identifier of the selected watercourses given by the wps_watercourses function', data_type='string'),
 				  ComplexInput('configuration', 'setup for the modelling process',
@@ -85,6 +86,15 @@ class WpsBRLGWModel(Process):
 
 
 	def _handler(self, request, response):
+		"""Run groundwater modelling for a PyWPS request.
+
+		Args:
+			request: Request containing watercourse identifiers and configuration.
+			response: Response whose ``output_json`` field is populated.
+
+		Returns:
+			The populated response, including an error message on failure.
+		"""
 
 		try:		
 			# Read configuration

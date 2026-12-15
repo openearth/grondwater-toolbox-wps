@@ -3,6 +3,7 @@
 from processes.brl_watersystem import mainHandler
 
 def main():
+    """Read the local example watersystem GeoJSON and invoke its handler."""
     #f = r'test_drainage.geojson'
     f = r'test_watersystem.geojson'
     with open(f, 'r') as file:

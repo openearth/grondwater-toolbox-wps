@@ -42,6 +42,17 @@ LOGGER= logging.getLogger("PYWPS")
 
 
 def createpointer(modeltmpdir, waters_id, rivers, tmpdir): # input_config: een lijst met per watersid een lijst met laag, parameter, waarde
+    """Rasterize a selected watercourse extent and intersect it with rivers.
+
+    Args:
+        modeltmpdir: Model working directory; currently unused.
+        waters_id: Selection identifier used to find the extent GeoJSON.
+        rivers: Path or pattern for the reference river IDF.
+        tmpdir: Directory containing the extent GeoJSON and temporary shapefile.
+
+    Returns:
+        xarray DataArray containing 1 at selected river cells and NaN elsewhere.
+    """
     # For every waters_id, a pointer is created based on the waters_id_extent.
     # This pointer is saved as waters_id_pointer
     # Set the crs, this doesn't change
@@ -93,6 +104,17 @@ def createpointer(modeltmpdir, waters_id, rivers, tmpdir): # input_config: een l
 
 
 def adjustrivpackage(modeltmpdir, lstjsonmeasures, modeldir, tmpdir):
+    """Write river-package inputs adjusted for the requested measures.
+
+    Args:
+        modeltmpdir: Output directory for adjusted IDFs.
+        lstjsonmeasures: Pair of comma-separated water IDs and measure objects.
+        modeldir: Directory containing original river inputs.
+        tmpdir: Directory containing selection extent files.
+
+    Returns:
+        None. Adjusted IDFs are written to ``modeltmpdir``.
+    """
     # Possible adjusted parameters: stage, riverbed, conductance
     # Make a copy of the original files of these parameters
     stage_baseidf = os.path.join(modeldir,'riv/hoofdwater/PEILH_1998_2006_mean.IDF')

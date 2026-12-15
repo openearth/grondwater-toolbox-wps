@@ -52,6 +52,7 @@ from processes.brl_drainage import mainHandler
 
 class WpsBRLDrainage(Process):
     def __init__(self):
+        """Register the drainage WPS inputs and output."""
         # Input [in json format ]
         inputs = [
             ComplexInput("json_inputs", "id, area, layer, drn_res, drn_bodh, outres",
@@ -85,6 +86,10 @@ class WpsBRLDrainage(Process):
 
     ## MAIN
     def _handler(self, request, response):
+        """Run drainage for ``request`` and return the populated ``response``.
+
+        The request supplies ``json_inputs``; errors are returned as JSON.
+        """
         try:
             # Read input
             #json_input = request.inputs["json_inputs"][0].data

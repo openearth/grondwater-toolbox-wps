@@ -6,6 +6,7 @@ from pywps.app.Common import Metadata
 
 class UltimateQuestion(Process):
     def __init__(self):
+        """Register the no-input process and its literal answer output."""
         inputs = []
         outputs = [LiteralOutput('answer',
                                  'Answer to Ultimate Question',
@@ -27,5 +28,6 @@ class UltimateQuestion(Process):
         )
 
     def _handler(self, request, response):
+        """Set the answer in ``response`` and return it; ``request`` is unused."""
         response.outputs['answer'].data = '42'
         return response

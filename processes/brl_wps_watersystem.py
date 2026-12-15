@@ -56,6 +56,7 @@ from processes.brl_watersystem import mainHandler
 class WpsBRLWatersystem(Process):
 
 	def __init__(self):
+		"""Register the water-system WPS inputs and output."""
 		# Input [in json format ]
 		inputs = [ComplexInput('configuration', 'setup for the modelling process',
 		                       [Format('application/json')],
@@ -82,6 +83,10 @@ class WpsBRLWatersystem(Process):
 
 
 	def _handler(self, request, response):
+		"""Model ``request`` measures and return the populated ``response``.
+
+		The request supplies ``configuration``; errors are returned as JSON.
+		"""
 
 		try:
 			# read the input:

@@ -55,6 +55,7 @@ from processes.brl_abstraction import *
 class WpsBRLAbstraction(Process):
 
 	def __init__(self):
+		"""Register the abstraction WPS inputs and output."""
 		# Input [in json format ]
 		inputs = [ComplexInput('geojson_point', 'Modelsize, layer, abstraction amount and resolution of the output',
                          [Format('application/json')], abstract="Complex input abstract", )]
@@ -80,6 +81,10 @@ class WpsBRLAbstraction(Process):
 
 	## MAIN
 	def _handler(self, request, response):
+		"""Run abstraction for ``request`` and return the populated ``response``.
+
+		The request supplies ``geojson_point``; errors are returned as JSON.
+		"""
 		try:
 			# Read input
 			point_jsonstr = request.inputs["geojson_point"][0].data

@@ -44,6 +44,7 @@ from processes.brl_utils import read_config
 class WpsBRLInit(Process):
 
 	def __init__(self):
+		"""Register the configuration WPS process without inputs."""
 		# Input [in json format ]
 		inputs = []
 
@@ -68,6 +69,15 @@ class WpsBRLInit(Process):
 
 
 	def _handler(self, request, response):
+		"""Populate a PyWPS response with configuration data or an error.
+
+		Args:
+			request: PyWPS request; currently unused.
+			response: Response whose ``output_json`` field is populated.
+
+		Returns:
+			The populated response.
+		"""
 
 		try:		
 			# Read configuration
