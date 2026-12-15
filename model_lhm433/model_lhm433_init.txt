@@ -1,0 +1,42 @@
+[model433]
+nlayers = 8
+nwel = 45
+ndrn = 3
+buffer = 1000.
+
+pathtopbots = TOPBOT
+
+riv_systems = [
+    {"name": "primair", "prefix": "p", "layer": 1,
+     "cond": "RIV/REGIONAAL/ONGEKALIBREERD/B15S/COND_PRIMAIR_CLEANED.IDF",
+     "stage": "RIV/REGIONAAL/STEADY-STATE/B25S/PEIL_P1J_250.IDF",
+     "rbot": "RIV/REGIONAAL/STEADY-STATE/B25S/BODH_P1J_250.IDF",
+     "inf": "RIV/REGIONAAL/ONGEKALIBREERD/B15S/INF_MZ_PRIMAIR.IDF"},
+    {"name": "secundair", "prefix": "s", "layer": 1,
+     "cond": "RIV/REGIONAAL/ONGEKALIBREERD/B15S/COND_SECUNDAIR_CLEANED2.IDF",
+     "stage": "RIV/REGIONAAL/STEADY-STATE/B25S/PEIL_S1J_250.IDF",
+     "rbot": "RIV/REGIONAAL/STEADY-STATE/B25S/BODH_S1J_250.IDF",
+     "inf": "RIV/REGIONAAL/ONGEKALIBREERD/B15S/INF_MZ_SECUNDAIR.IDF"},
+    {"name": "tertiair", "prefix": "t", "layer": 1,
+     "cond": "RIV/REGIONAAL/ONGEKALIBREERD/B15S/COND_TERTIAIR_CLEANED2.IDF",
+     "stage": "RIV/REGIONAAL/STEADY-STATE/B25S/PEIL_T1J_250.IDF",
+     "rbot": "RIV/REGIONAAL/STEADY-STATE/BODH_T1J_250.IDF",
+     "inf": "RIV/REGIONAAL/ONGEKALIBREERD/B15S/INF_MZ_TERTIAIR.IDF"},
+    {"name": "hoofdwater1", "prefix": "h", "layer": 1,
+     "cond": "RIV/HOOFDWATER/B9S/ONGEKALIBREERD/COND_HL1_250_CLEANED.IDF",
+     "stage": "RIV/HOOFDWATER/B9S/STEADY-STATE/PEILH_MEAN_2011_2022.IDF",
+     "rbot": "RIV/HOOFDWATER/B9S/STEADY-STATE/BOTH_J_L1.IDF",
+     "inf": "RIV/HOOFDWATER/B9S/ONGEKALIBREERD/INF_H_250_L1.IDF"},
+    {"name": "hoofdwater2", "prefix": "h", "layer": 2,
+     "cond": "RIV/HOOFDWATER/B23S/MEAN_COND_L2_CLEANED.IDF",
+     "stage": "RIV/HOOFDWATER/B16S/MEAN_PEILH_2011-2022.IDF",
+     "rbot": "RIV/HOOFDWATER/B16S/MEAN_BOTTOM.IDF",
+     "inf": "RIV/HOOFDWATER/B16S/MEAN_INFFCT.IDF"},
+    {"name": "wellen", "prefix": null, "layer": 2,
+     "cond": "RIV/WELLEN/COND_WEL.IDF",
+     "stage": "RIV/WELLEN/STEADY-STATE/PEIL_STEADY-STATE_WELL.IDF",
+     "rbot": "RIV/WELLEN/BODH_WEL.IDF",
+     "inf": "RIV/WELLEN/INFF_WEL.IDF"}
+    ]
+
+riv_consistent = True

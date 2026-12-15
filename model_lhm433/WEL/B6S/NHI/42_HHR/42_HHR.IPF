@@ -1,0 +1,16 @@
+5
+8
+X
+Y
+p50
+FilterTopLevel
+FilterBottomLevel
+TSFilename
+Name
+FilterNo
+0,txt
+103630,488750,0.0,-5,-7,Hydromonitor_HHR\107429_0,107429,0
+98259,487121,0.0,-35,-50,Hydromonitor_HHR\107762_0,107762,0
+105050,488950,0.0,-2,-8,Hydromonitor_HHR\108472_0,108472,0
+98259,487121,0.0,-40,-55,Hydromonitor_HHR\532387_0,532387,0
+98259,487121,0.0,-33,-48,Hydromonitor_HHR\532388_0,532388,0

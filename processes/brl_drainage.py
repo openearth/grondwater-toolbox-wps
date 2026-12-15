@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 # Copyright notice
 #   --------------------------------------------------------------------
-#   Copyright (C) 2025 Deltares
-#       Jarno Verkaik/Gerrit Hendriksen
-#       jarno.verkaik@deltares.nl/gerrit.hendriksen@deltares.nl
+#   Copyright (C) 2025, 2026 Deltares
+#       Gerrit Hendriksen/Jarno Verkaik/Peter Vermeulen
+#       gerrit.hendriksen@deltares.nl/jarno.verkaik@deltares.nl/peter.vermeulen@deltares.nl
 #
 #   This library is free software: you can redistribute it and/or modify
 #   it under the terms of the GNU General Public License as published by
@@ -305,7 +305,7 @@ def mainHandler(json_string):
     # read the json string
     areajson = geojson.loads(json_string)
     # model = areajson['features'][0]['features'].get('model', 'lhm433') this is future work
-    model = 'model34'
+    model = 'model433'
     cfm = read_model_config(cf.get(model, "init"))
     buf = cfm.getfloat(model, "buffer")
     ndrn = cfm.getint(model, "ndrn")

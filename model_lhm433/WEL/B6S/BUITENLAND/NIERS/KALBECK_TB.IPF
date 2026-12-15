@@ -1,0 +1,12 @@
+2
+7
+xcoord
+ycoord
+1998_1999_debiet
+TOP_L3.IDF
+BOT_L6.IDF
+naam
+type_well
+0,txt
+211463,410649,-3821,23.0782490,3.7830379,Kalbeck1992,drinkw
+211463,410649,0,23.0782490,3.7830379,Kalbeck2000,drinkw

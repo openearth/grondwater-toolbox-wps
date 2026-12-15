@@ -1,0 +1,14 @@
+3
+8
+X
+Y
+p50
+FilterTopLevel
+FilterBottomLevel
+TSFilename
+Name
+FilterNo
+0,txt
+201105,431955,0.0,-10,-21,Hydromonitor_WRIJ_infil\44421_1470,44421,1470
+201105,431955,0.0,-32,-50,Hydromonitor_WRIJ_infil\44422_1474,44422,1474
+201105,431955,0.0,-16,-21,Hydromonitor_WRIJ_infil\44423_1472,44423,1472

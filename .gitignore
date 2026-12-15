@@ -14,9 +14,6 @@ model/*_nt.run
 geopackage/*
 *.ipynb
 
-# model schematisation data
-model_lhm433
-
 # skills directory
 .skills/
 

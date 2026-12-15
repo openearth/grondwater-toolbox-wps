@@ -136,15 +136,11 @@ PACKAGES FOR EACH LAYER AND STRESS-PERIOD
 1,1,0,0
 1,1,0,0
 1,1,0,0
-6,(riv)
+{nriv},(riv)
 {rivcond}
-2,1,0,C:\develop\grondwater-toolbox-wps\model\riv\wellen\cond_wel.idf
 {rivstage}
-2,1,0,C:\develop\grondwater-toolbox-wps\model\riv\wellen\peilw_wel.idf
 {rivboth}
-2,1,0,C:\develop\grondwater-toolbox-wps\model\riv\wellen\bodh_wel.idf
 {rivinf}
-2,1,0,C:\develop\grondwater-toolbox-wps\model\riv\wellen\inff_wel.idf
 1,(ghb)
 2,1,0,C:\develop\grondwater-toolbox-wps\model\ghb\GHB_COND_L02_S01.IDF
 2,1,0,C:\develop\grondwater-toolbox-wps\model\ghb\GHB_STAGE_L02_S01.IDF

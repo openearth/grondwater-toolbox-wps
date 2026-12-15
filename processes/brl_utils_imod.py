@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
 # Copyright notice
 #   --------------------------------------------------------------------
-#   Copyright (C) 2025 Deltares
-#       Gerrit Hendriksen
-#       Jarno Verkaik
-#       gerrit.hendriksen@deltares.nl
-#       jarno.verkaik@deltares.nl
+#   Copyright (C) 2025, 2026 Deltares
+#       Gerrit Hendriksen/Jarno Verkaik/Peter Vermeulen
+#       gerrit.hendriksen@deltares.nl/jarno.verkaik@deltares.nl/peter.vermeulen@deltares.nl
 #
 #   This library is free software: you can redistribute it and/or modify
 #   it under the terms of the GNU General Public License as published by
@@ -135,6 +133,7 @@ def setupModelRUNscenario_generic(modeltmpdir, modelextent, template_run, rfDict
         y0=str(modelextent[0][1]),
         x1=str(modelextent[1][0]),
         y1=str(modelextent[1][1]),
+        nriv=len(rfDict['cond']),
         rivcond="\n".join(rfDict['cond']),
         rivstage="\n".join(rfDict['stage']),
         rivboth="\n".join(rfDict['both']),

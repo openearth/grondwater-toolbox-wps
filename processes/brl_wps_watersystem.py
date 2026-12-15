@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 # Copyright notice
 #   --------------------------------------------------------------------
-#   Copyright (C) 2025 Deltares
-#       Gerrit Hendriksen
-#       Gerrit Hendriksen@deltares.nl
+#   Copyright (C) 2025, 2026 Deltares
+#       Gerrit Hendriksen/Jarno Verkaik/Peter Vermeulen
+#       gerrit.hendriksen@deltares.nl/jarno.verkaik@deltares.nl/peter.vermeulen@deltares.nl
 #
 #   This library is free software: you can redistribute it and/or modify
 #   it under the terms of the GNU General Public License as published by

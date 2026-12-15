@@ -1,11 +1,11 @@
  # -*- coding: utf-8 -*-
 # Copyright notice
 #   --------------------------------------------------------------------
-#   Copyright (C) 2025 Deltares
+#   Copyright (C) 2025, 2026 Deltares
 #       Tess op den Kelder
-#       Gerrit Hendriksen
+#       Gerrit Hendriksen/Jarno Verkaik/Peter Vermeulen
 #       tess.op.den.kelder@deltares.nl
-#       gerrit.hendriksen@deltares.nl
+#       gerrit.hendriksen@deltares.nl/jarno.verkaik@deltares.nl/peter.vermeulen@deltares.nl
 #
 #   This library is free software: you can redistribute it and/or modify
 #   it under the terms of the GNU General Public License as published by

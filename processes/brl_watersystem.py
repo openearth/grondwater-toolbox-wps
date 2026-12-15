@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 # Copyright notice
 #   --------------------------------------------------------------------
-#   Copyright (C) 2025 Deltares
-#       Gerrit Hendriksen/Jarno Verkaik
-#       gerrit.hendriksen@deltares.nl/jarno.verkaik@deltares.nl
+#   Copyright (C) 2025, 2026 Deltares
+#       Gerrit Hendriksen/Jarno Verkaik/Peter Vermeulen
+#       gerrit.hendriksen@deltares.nl/jarno.verkaik@deltares.nl/peter.vermeulen@deltares.nl
 #
 #   This library is free software: you can redistribute it and/or modify
 #   it under the terms of the GNU General Public License as published by
@@ -31,6 +31,7 @@
 # system packages
 import os
 import json
+import math
 import subprocess
 import tempfile
 from shutil import copyfile
@@ -38,7 +39,6 @@ import string
 import time
 from random import choice, randint
 from unittest import result
-import copy
 from collections import defaultdict
 
 # conda packages
@@ -55,7 +55,7 @@ LOGGER= logging.getLogger("PYWPS")
 
 
 # local scripts
-from processes.brl_utils import write_output, read_config, loguseractivity
+from processes.brl_utils import write_output, read_config, read_model_config, loguseractivity
 from processes.brl_utils_vector import createpointer, createmodelextent_multiple, definetotalextent_from_polylist, transformpolygon
 from processes.brl_utils_geoserver import load2geoserver, handleoutput
 
@@ -131,6 +131,7 @@ def setupModelRUNscenario_generic(modeltmpdir, modelextent, template_run, rfDict
         y0=str(modelextent[0][1]),
         x1=str(modelextent[1][0]),
         y1=str(modelextent[1][1]),
+        nriv=len(rfDict['cond']),
         rivcond="\n".join(rfDict['cond']),
         rivstage="\n".join(rfDict['stage']),
         rivboth="\n".join(rfDict['rbot']),
@@ -192,211 +193,136 @@ def runModel(exe, runfile):
     os.chdir(currentdir)
 
 
-def adjustrivpackage_generic(cf, extent, measDict, modeltmpdir, modeldir, tmpdir, outres):
+def read_river_systems(cfm, model):
+    """Return the ordered river systems from a model init section.
+
+    Args:
+        cfm: ConfigParser containing a JSON ``riv_systems`` list.
+        model: Section name containing the river configuration.
+
+    Returns:
+        Validated system dictionaries with layer, measure prefix and IDF paths.
+
+    Raises:
+        ValueError: If the list or a required system setting is invalid.
+    """
+    systems = json.loads(cfm.get(model, "riv_systems"))
+    if not isinstance(systems, list) or not systems:
+        raise ValueError(f"{model}: riv_systems must be a non-empty JSON list")
+    names = set()
+    for index, system in enumerate(systems):
+        context = f"{model}: riv_systems[{index}]"
+        if not isinstance(system, dict):
+            raise ValueError(f"{context} must be an object")
+        for key in ("name", "cond", "stage", "rbot", "inf"):
+            if not isinstance(system.get(key), str) or not system[key].strip():
+                raise ValueError(f"{context}: {key} must be a non-empty string")
+        if system["name"] in names:
+            raise ValueError(f"{context}: duplicate name {system['name']!r}")
+        names.add(system["name"])
+        if type(system.get("layer")) is not int or system["layer"] < 1:
+            raise ValueError(f"{context}: layer must be a positive integer")
+        if "prefix" not in system or (system["prefix"] is not None and
+                (not isinstance(system["prefix"], str) or not system["prefix"].strip())):
+            raise ValueError(f"{context}: prefix must be a non-empty string or null")
+    return systems
+
+
+def read_river_grid(path):
+    """Read an IDF at ``path`` and return its grid without a singleton layer.
+
+    Raises:
+        ValueError: If the IDF contains multiple layers.
+    """
+    data = imod.idf.open(path)
+    if "layer" in data.dims:
+        data = data.squeeze("layer", drop=True)
+    return data
+
+
+def adjustrivpackage_generic(cfm, model, extent, measDict, modeltmpdir, modeldir, tmpdir, outres):
     """Adjust river inputs for measures and prepare scenario runfile entries.
 
     Args:
-        cf: ConfigParser containing river system settings.
+        cfm: Model ConfigParser containing river system settings.
+        model: Model section name.
         extent: Lower-left and upper-right model coordinates.
         measDict: Indexed measure properties and polygons.
         modeltmpdir: Directory for modified IDFs.
         modeldir: Directory containing original model inputs.
         tmpdir: Temporary directory.
-        outres: Grid resolution used to rasterize measures.
+        outres: Output cell size used for resistance-to-conductance increments.
 
     Returns:
         Dictionary of runfile entries keyed by river input variable.
     """
-    ppref = '***** ' + adjustrivpackage_generic.__name__
-    # flag to switch to resistance-based input with backwards compatibility.
-    # In the future, this flag could be removed since all input would
-    # be resistance based (apply_resis = True).
-    apply_resis = True
-
-    # flag for consistency check/modification
-    riv_consistent = bool(cf.get('Model','riv_consistent'))
-    print(f'{ppref}: riv_consistent = {riv_consistent}')
- 
-    hsys1 = 'h_'
-    rsList = ['p','s','t','h1','h2']
-    # note: rvar and scvar should be matching!
-    rvar   = ['cond',     'stage',     'rbot',     'inf']
-
-    if apply_resis:
-        fvar   = [outres*outres, None, None, None]
-        scvar  = ['resisDiff', 'stageDiff', 'rbotDiff', 'infDiff']
-        # in case front end passes resisDiff, then ... apply previous line otherwise
-        #scvar  = ['condDiff', 'stageDiff', 'rbotDiff', 'infDiff']
-    else:
-        fvar   = [outres*outres, None, None, None]
-        #fvar   = [None, None, None, None]
-        scvar  = ['condDiff', 'stageDiff', 'rbotDiff', 'infDiff']
-
-    # number of polygons/areas
-    npoly = len(measDict)
-
-    mDict = copy.deepcopy(measDict)
-    for ipoly in range(npoly):
-        for key in measDict[ipoly].keys():
-            if hsys1 in key:
-                for hsys2 in ['h1_','h2_']:
-                    new_key = hsys2+key.split(hsys1)[1]
-                    mDict[ipoly][new_key] = measDict[ipoly][key]
-
-    rivDict = {}; rivdatDict = {}
-    for rs in rsList:
-        rivdatDict[rs] = {}
-        try:
-            rivDict[rs] = eval(cf.get('Model',f'riv{rs}'))
-        except:
-            raise Exception(f'{ppref}: could not read {rs} from config file.')
-        for rv in rvar:
-            rivDict[rs][f'local_{rv}'] = None
-            rivdatDict[rs]['active'] = False
-            rivdatDict[rs][rv] = {'active': False, 'active_ipoly': {}, 'dat': None, 'pointer_ipoly': {}}
-        
-    # check the active river
-    for rs in rsList:
-        ivar = 0
-        for rv in rvar:
-            rvd = rs + '_' + scvar[ivar]; ivar += 1
-            # loop over the area(s)
-            for ipoly in range(npoly):
-                try:
-                    v = float(mDict[ipoly][rvd])
-                except:
-                    continue
-                if (abs(v) > 0.):
-                    rivdatDict[rs]['active'] = True
-                    rivdatDict[rs][rv]['active'] = True
-                    rivdatDict[rs][rv]['active_ipoly'][ipoly] = True
-                else:
-                    rivdatDict[rs][rv]['active_ipoly'][ipoly] = False
-
-    # loop over the river systems       
-    for rs in rsList:
-        if not rivdatDict[rs]['active']:
-            print('apparantly everyting is skipped',rs)
-            continue 
-
-        print(f'{ppref}: processing river system "{rs}"')
-        ivar = 0
-        # loop over the river variables
-        for rv in rvar:
-            if not rivdatDict[rs][rv]['active']:
-                ivar += 1
+    systems = read_river_systems(cfm, model)
+    riv_consistent = cfm.getboolean(model, "riv_consistent")
+    variables = {"cond": "resisDiff", "stage": "stageDiff",
+                 "rbot": "rbotDiff", "inf": "infDiff"}
+    rfDict = {variable: [] for variable in variables}
+    for index, system in enumerate(systems):
+        paths = {variable: os.path.join(modeldir, system[variable].replace("\\", os.sep).replace("/", os.sep))
+                 for variable in variables}
+        grids = {}
+        masks = {}
+        for variable, suffix in variables.items():
+            changes = {}
+            if system["prefix"] is not None:
+                key = f"{system['prefix']}_{suffix}"
+                for ipoly, measure in measDict.items():
+                    if key not in measure:
+                        continue
+                    try:
+                        value = float(measure[key])
+                    except (TypeError, ValueError) as error:
+                        raise ValueError(f"{model}: measure {ipoly}, {key} must be numeric") from error
+                    if not math.isfinite(value):
+                        raise ValueError(f"{model}: measure {ipoly}, {key} must be finite")
+                    if value != 0:
+                        changes[ipoly] = outres * outres / value if variable == "cond" else value
+            if not changes:
                 continue
-    
-            rvd = rs + '_' + scvar[ivar]
-            fv = fvar[ivar]
-            ivar += 1
-            print(f'{ppref}: processing for variable "{rv}/{rvd}"')
+            data = read_river_grid(paths[variable])
+            dx, xmin, xmax, dy, ymin, ymax = imod.util.spatial_reference(data)
+            masks[variable] = []
+            for ipoly, value in changes.items():
+                pointer = createpointer(measDict[ipoly]["polygon"], [(xmin, ymin), (xmax, ymax)], dx)
+                mask = pointer.notnull()
+                masks[variable].append(mask)
+                data = xr.where(mask, data + value, data)
+            grids[variable] = data
 
-            f = os.path.join(modeldir,rivDict[rs]['subdir'],rivDict[rs][rv])
-            print(f'{ppref}: reading {f}')
-            try:
-                rivdatDict[rs][rv]['dat'] = imod.idf.open(f).squeeze("layer", drop=True) 
-            except:
-                rivdatDict[rs][rv]['dat'] = imod.idf.open(f)
-
-            # set pointer extent
-            ext = imod.util.spatial_reference(rivdatDict[rs][rv]['dat'])
-            extent_pointer = [(ext[1], ext[2]),(ext[4],ext[5])]
-            cs_pointer = ext[0]
-
-            # loop over the area(s)
-            for ipoly in range(npoly):
-                if (rivdatDict[rs][rv]['active_ipoly'][ipoly]):              
-                    poly = measDict[ipoly]['polygon']
-                    rivdatDict[rs][rv]['pointer_ipoly'][ipoly] = createpointer(poly, extent_pointer, cs_pointer)
-                    pointer = rivdatDict[rs][rv]['pointer_ipoly'][ipoly]
-                    v = float(mDict[ipoly][rvd])
-                    if (fv is not None):
-                        v = fv / v
-                    rivdatDict[rs][rv]['dat'] = xr.where(pointer.notnull(), rivdatDict[rs][rv]['dat'] + v, 
-                                                         rivdatDict[rs][rv]['dat'])
-
-        # consistent checks
         if riv_consistent:
-            rv1, rv2, rv3, rv4 = rvar
-            # Conductance:
-            if rivdatDict[rs][rv1]['active']:
-                for ipoly in range(npoly):
-                    if (rivdatDict[rs][rv1]['active_ipoly'][ipoly]):              
-                        pointer = rivdatDict[rs][rv1]['pointer_ipoly'][ipoly]
-                        # Set positive conductance!
-                        rivdatDict[rs][rv1]['dat'] = xr.where((rivdatDict[rs][rv1]['dat'] < 0.) & 
-                                                              (pointer.notnull()), 0., rivdatDict[rs][rv1]['dat'])
-            # Stage:
-            if rivdatDict[rs][rv2]['active']:
-                if not rivdatDict[rs][rv3]['active']: # get bottom               
-                    f = os.path.join(modeldir,rivDict[rs]['subdir'],rivDict[rs][rv3])
-                    print(f'{ppref}: reading for system "{rs}" variable "{rv3}": {f}')
-                    try:
-                        xrv = imod.idf.open(f).squeeze("layer", drop=True)
-                    except:
-                        xrv = imod.idf.open(f)
-                else:
-                    xrv = rivdatDict[rs][rv3]['dat'] 
+            if "cond" in masks:
+                for mask in masks["cond"]:
+                    grids["cond"] = xr.where(mask & (grids["cond"] < 0), 0, grids["cond"])
+            if "stage" in masks or "rbot" in masks:
+                for variable in ("stage", "rbot"):
+                    if variable not in grids:
+                        grids[variable] = read_river_grid(paths[variable])
+                for mask in masks.get("stage", []):
+                    grids["stage"] = xr.where(mask & (grids["stage"] < grids["rbot"]),
+                                             grids["rbot"], grids["stage"])
+                for mask in masks.get("rbot", []):
+                    grids["rbot"] = xr.where(mask & (grids["rbot"] > grids["stage"]),
+                                            grids["stage"], grids["rbot"])
 
-                for ipoly in range(npoly):
-                    if (rivdatDict[rs][rv2]['active_ipoly'][ipoly]):              
-                        pointer = rivdatDict[rs][rv2]['pointer_ipoly'][ipoly]
-                        # When the stage is below the bottom, set the stage equal to the bottom
-                        rivdatDict[rs][rv2]['dat'] = xr.where((rivdatDict[rs][rv2]['dat'] < xrv) & 
-                                                              (pointer.notnull()), xrv, rivdatDict[rs][rv2]['dat'])
-            # Bottom:
-            if rivdatDict[rs][rv3]['active']:
-                if not rivdatDict[rs][rv2]['active']: # get stage               
-                    f = os.path.join(modeldir,rivDict[rs]['subdir'],rivDict[rs][rv2])
-                    print(f'{ppref}: reading for system "{rs}" variable "{rv2}": {f}')
-                    try:
-                        xrv = imod.idf.open(f).squeeze("layer", drop=True)
-                    except:
-                        xrv = imod.idf.open(f)
-                else:
-                    xrv = rivdatDict[rs][rv2]['dat']
-
-                for ipoly in range(npoly):
-                    if (rivdatDict[rs][rv3]['active_ipoly'][ipoly]):              
-                        pointer = rivdatDict[rs][rv3]['pointer_ipoly'][ipoly]
-                        # When the bottom is above the stage, set the bottom equal to the stage
-                        rivdatDict[rs][rv3]['dat'] = xr.where((rivdatDict[rs][rv3]['dat'] > xrv) & 
-                                                              (pointer.notnull()), xrv, rivdatDict[rs][rv3]['dat'])
-
-        # write the results
-        for rv in rvar:
-            if rivdatDict[rs][rv]['active']:            
-                f = os.path.join(modeltmpdir, rivDict[rs][rv])
-                rivDict[rs][f'local_{rv}'] = f
-                print(f'{ppref}: writing for system "{rs}" variable "{rv}": {f}')
-                imod.idf.write(f, rivdatDict[rs][rv]['dat'])         
-
-    # set the file names to be used in the runfile
-    for rs in rsList:
-        for rv in rvar:
-            if rivDict[rs][f'local_{rv}'] != None:
-                rivDict[rs][rv] = rivDict[rs][f'local_{rv}']
-            else:
-                rivDict[rs][rv] = os.path.join(modeldir,rivDict[rs]['subdir'],rivDict[rs][rv])
-
-    # set the dictonary used for writing the scenario runfile
-    rfDict = {}
-    for rv in rvar:
-        rfDict[rv] = []
-        for rs in rsList:
-            ilay = rivDict[rs]['layer']
-            f = rivDict[rs][rv].replace(os.sep,"\\")
-            s = f'{ilay},1,0,{f}'
-            rfDict[rv].append(s)
-
+        for variable in variables:
+            if variable in masks:
+                paths[variable] = os.path.join(modeltmpdir, f"riv_{index}_{variable}.idf")
+                imod.idf.write(paths[variable], grids[variable])
+            path = paths[variable].replace(os.sep, "\\")
+            rfDict[variable].append(f"{system['layer']},1,0,{path}")
     return rfDict
 
-def setupgwmodelandrun(cf, extent, measDict, outres, scen0):
+def setupgwmodelandrun(cf, cfm, model, extent, measDict, outres, scen0):
     """Prepare and run a reference or water-system scenario.
 
     Args:
-        cf: ConfigParser containing model and temporary directory settings.
+        cf: Base ConfigParser containing model paths and temporary directory.
+        cfm: Model ConfigParser containing river system settings.
+        model: Model section name.
         extent: Lower-left and upper-right model coordinates.
         measDict: Indexed measure properties and polygons.
         outres: Output grid resolution.
@@ -409,7 +335,7 @@ def setupgwmodelandrun(cf, extent, measDict, outres, scen0):
     rfPref = 'nhi_scenario_watersystem'
    
     # get the directory from the config file where the template is stored
-    modeldir = cf.get("Model", "modeldir")
+    modeldir = cf.get(model, "modeldir")
     if os.name == "nt":
         if scen0:
             template_run = os.path.join(modeldir, "nhi_referentie_nt.run")
@@ -428,7 +354,7 @@ def setupgwmodelandrun(cf, extent, measDict, outres, scen0):
 
     # modeltmpdir = r'C:\Users\hendrik_gt\AppData\Local\Temp\tmp4p112xlp'
     # to make sure imodflow creates output in the target dir, copy de exe and ibound_l1.idf to the modeltmpdir.
-    lstfiles = [cf.get("Model", "exe"), "ibound_l1.idf", cf.get("Model", "license")]
+    lstfiles = [cf.get(model, "exe"), cf.get(model, "bnd"), cf.get(model, "license")]
     sp = os.path.dirname(lstfiles[0])
     # copy the exe to modeltmpdir
     exe = os.path.join(modeltmpdir, os.path.basename(lstfiles[0]))
@@ -442,14 +368,8 @@ def setupgwmodelandrun(cf, extent, measDict, outres, scen0):
             else:
                 print("not able to copy ", dll)
 
-    try:
-        print("org exe path: ", cf.get("Model", "exe"))
-        copyfile(lstfiles[0], exe)
-        # copy ibound to modeltmpdir
-        copyfile(os.path.join(sp, lstfiles[1]), os.path.join(modeltmpdir, lstfiles[1]))
-        copyfile(os.path.join(sp, lstfiles[2]), os.path.join(modeltmpdir, lstfiles[2]))
-    except Exception as e:
-        print("Error with copying files!:", e)
+    for f in lstfiles:
+        copyfile(f, os.path.join(modeltmpdir, os.path.basename(f)))
     # the function setupModelRUN creates a runfile based on the given parameters, extent and factor of change
     if scen0:
         print("brl_utils_imod - preparing scen0")
@@ -458,7 +378,7 @@ def setupgwmodelandrun(cf, extent, measDict, outres, scen0):
         print("brl_utils_imod - preparing scenario run")
         print(modeltmpdir, modeldir, tmpdir)
         # Adapt inputfiles based on scenario
-        rfDict = adjustrivpackage_generic(cf, extent, measDict, modeltmpdir, modeldir, tmpdir, outres)
+        rfDict = adjustrivpackage_generic(cfm, model, extent, measDict, modeltmpdir, modeldir, tmpdir, outres)
         # create scen runfile
         print(modeltmpdir, extent, template_run)
         runfile = setupModelRUNscenario_generic(modeltmpdir, extent, template_run, rfDict)
@@ -488,6 +408,12 @@ def mainHandler(json_string):
     # read the json string
     areajson = geojson.loads(json_string)
 
+    # retrieve model
+    model = 'model34'  # it works for the old model.....
+    model = 'model433'
+    cfm = read_model_config(cf.get(model, "init"))
+    nlayers = cfm.getint(model, "nlayers")
+
     # reproject polygon to 28992 and determine the extent
     polyList = transformpolygon(json_string, "EPSG:4326", "EPSG:28992")
 
@@ -513,26 +439,17 @@ def mainHandler(json_string):
         buf = float(buf)
     except Exception as e:
         print('no buffer given, defaulting to config file')
-        buf = float(cf.get("Model", "buffer"))
+        buf = cfm.getfloat(model, "buffer")
     print(f"buffer is {buf}")
 
     extent = definetotalextent_from_polylist(polyList, buf, outres)    
 
-    try:
-        #pass
-        refruntmpdir = setupgwmodelandrun(cf, extent, measDict, outres, True) # reference
-    except Exception as e:
-        print("Error during calculation model reference!:", e)
-    try:
-        #pass
-        scenruntmpdir = setupgwmodelandrun(cf, extent, measDict, outres, False) # scenario
-    except Exception as e:
-        print("Error during calculation model scenario!:", e)
+    refruntmpdir = setupgwmodelandrun(cf, cfm, model, extent, measDict, outres, True)
+    scenruntmpdir = setupgwmodelandrun(cf, cfm, model, extent, measDict, outres, False)
     # # calculate the difference map, convert to GTIFF and load into geoserver
     # # bear in mind, this should be done for all layers
     resultpath = cf.get("GeoServer", "resultpath")
     baseUrl = cf.get("GeoServer", "wms_url")
-    nlayers = int(cf.get("Model", "nlayers"))
     try:
         dctresults = handleoutput(nlayers, scenruntmpdir, refruntmpdir, scenruntmpdir)
         res_dict = defaultdict(lambda: defaultdict(list))

@@ -2,14 +2,58 @@ import ast
 import configparser
 import json
 import logging
+import math
 import os
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+import tempfile
 from unittest.mock import Mock, call
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_river_functions(filename="brl_watersystem.py"):
+    """Return river helpers and template writer from ``filename`` with mocked I/O."""
+    source = (ROOT / "processes" / filename).read_text(encoding="utf-8")
+    names = {"read_river_systems", "read_river_grid", "adjustrivpackage_generic",
+             "setupModelRUNscenario_generic"}
+    functions = [node for node in ast.parse(source).body
+                 if isinstance(node, ast.FunctionDef) and node.name in names]
+    namespace = {"os": os, "json": json, "math": math, "imod": Mock(),
+                 "createpointer": Mock()}
+    exec(compile(ast.Module(body=functions, type_ignores=[]),
+                 filename, "exec"), namespace)
+    return namespace
+
+
+def river_config(systems, consistent=True):
+    """Return a model init parser for the supplied ordered river systems."""
+    config = configparser.ConfigParser()
+    config.read_dict({"model": {"riv_systems": json.dumps(systems),
+                               "riv_consistent": str(consistent)}})
+    return config
+
+
+def river_system(name="canal", prefix="h", layer=1):
+    """Return a configurable river system with duplicate source basenames."""
+    return {"name": name, "prefix": prefix, "layer": layer,
+            **{variable: f"{variable}/shared.idf"
+               for variable in ("cond", "stage", "rbot", "inf")}}
+
+
+def river_block(text):
+    """Return the RIV count and normalized entries from runfile ``text``."""
+    lines = text.splitlines()
+    start = next(index for index, line in enumerate(lines) if ",(riv)" in line.lower())
+    count = int(lines[start].split(",")[0])
+    entries = []
+    for line in lines[start + 1:start + 1 + count * 4]:
+        layer, factor, addition, path = line.split(",", 3)
+        entries.append((int(layer), float(factor), float(addition),
+                        path.strip().strip("'").replace("/", "\\")))
+    return count, entries
 
 
 def load_run_function(filename):
@@ -59,13 +103,13 @@ class ModelRunConfigurationTests(unittest.TestCase):
                         "license": os.path.join("license34", "accepted.txt"), "init": "model34_init.txt"},
             "model433": {"modeldir": "model433", "exe": os.path.join("engine433", "model.exe"),
                          "bnd": os.path.join("boundary433", "ibound.idf"),
-                         "license": os.path.join("license433", "accepted.txt")},
+                         "license": os.path.join("license433", "accepted.txt"), "init": "model433_init.txt"},
         })
 
     def test_reference_and_scenario_use_selected_paths(self):
         """Check model-specific paths, templates and scenario counts."""
         extent = [[0, 0], [1, 1]]
-        for filename in ("brl_digit.py", "brl_drainage.py", "brl_utils_imod.py"):
+        for filename in ("brl_digit.py", "brl_drainage.py", "brl_utils_imod.py", "brl_watersystem.py"):
             for model in ("model34", "model433"):
                 with self.subTest(filename=filename, model=model):
                     ns = load_run_function(filename)
@@ -80,15 +124,21 @@ class ModelRunConfigurationTests(unittest.TestCase):
                         run(self.cf, model, 3, extent, {}, {}, 50, False)
                         scenario_template = "nhi_scenario_drains"
                         self.assertEqual(ns["setupModelRUNscenario"].call_args.args[2], 3)
-                    else:
+                    elif filename == "brl_utils_imod.py":
                         run(self.cf, model, "water", extent, [], None, True)
                         run(self.cf, model, "water", extent, [], None, False)
                         scenario_template = "nhi_scenario_watersystem"
+                    else:
+                        cfm = configparser.ConfigParser()
+                        run(self.cf, cfm, model, extent, {}, 50, True)
+                        run(self.cf, cfm, model, extent, {}, 50, False)
+                        scenario_template = "nhi_scenario_watersystem"
+                        self.assertEqual(ns["adjustrivpackage_generic"].call_args.args[:2], (cfm, model))
 
                     suffix = "_nt" if os.name == "nt" else ""
                     ref_args = ns["setupModelRUNReferentie"].call_args.args
                     self.assertEqual(ref_args[2], os.path.join(model, f"nhi_referentie{suffix}.run"))
-                    scenario = ns["setupModelRUNscenario_generic"] if filename == "brl_utils_imod.py" else ns["setupModelRUNscenario"]
+                    scenario = ns["setupModelRUNscenario_generic"] if filename in ("brl_utils_imod.py", "brl_watersystem.py") else ns["setupModelRUNscenario"]
                     scenario_args = scenario.call_args.args
                     template = scenario_args[4] if filename == "brl_drainage.py" else scenario_args[2]
                     self.assertEqual(template, os.path.join(model, f"{scenario_template}{suffix}.run"))
@@ -100,7 +150,7 @@ class ModelRunConfigurationTests(unittest.TestCase):
 
     def test_copy_failure_stops_run(self):
         """Check that missing inputs prevent model execution."""
-        for filename in ("brl_digit.py", "brl_drainage.py", "brl_utils_imod.py"):
+        for filename in ("brl_digit.py", "brl_drainage.py", "brl_utils_imod.py", "brl_watersystem.py"):
             with self.subTest(filename=filename):
                 ns = load_run_function(filename)
                 ns["copyfile"].side_effect = FileNotFoundError("missing model file")
@@ -110,17 +160,88 @@ class ModelRunConfigurationTests(unittest.TestCase):
                         run(self.cf, "model34", 54, "work", [], False)
                     elif filename == "brl_drainage.py":
                         run(self.cf, "model34", 3, [], {}, {}, 50, True)
-                    else:
+                    elif filename == "brl_utils_imod.py":
                         run(self.cf, "model34", "water", [], [], None, True)
+                    else:
+                        run(self.cf, configparser.ConfigParser(), "model34", [], {}, 50, True)
                 ns["runModel"].assert_not_called()
+
+    def test_river_entries_use_model_configuration(self):
+        """Check arbitrary systems, prefixes, layers and zero/missing measures."""
+        namespace = load_river_functions()
+        systems = [river_system("upper", "canal", 2), river_system("lower", "canal", 4),
+                   river_system("source", None, 3)]
+        result = namespace["adjustrivpackage_generic"](
+            river_config(systems), "model", [], {7: {"canal_stageDiff": 0}, 9: {}},
+            "work", "model433", "tmp", 50)
+        self.assertEqual(result["rbot"], [
+            f"{layer},1,0,model433\\rbot\\shared.idf" for layer in (2, 4, 3)])
+        namespace["imod"].idf.open.assert_not_called()
+        namespace["imod"].idf.write.assert_not_called()
+
+    def test_local_river_blocks_match_reference_runs(self):
+        """Compare generated counts, ordering, layers and paths to local models."""
+        for folder, model, init in (
+                ("model", "model34", "model34_init.txt"),
+                ("model_lhm433", "model433", "model_lhm433_init.txt")):
+            with self.subTest(model=model):
+                directory = ROOT / folder
+                reference = directory / "nhi_referentie_nt.run"
+                if not reference.is_file():
+                    self.skipTest("Local reference model data is not installed")
+                config = configparser.ConfigParser()
+                config.read(directory / init)
+                namespace = load_river_functions()
+                entries = namespace["adjustrivpackage_generic"](
+                    config, model, [], {}, "work", str(directory), "tmp", 250)
+                with tempfile.TemporaryDirectory() as work:
+                    runfile = namespace["setupModelRUNscenario_generic"](
+                        work, [[100, 200], [300, 400]],
+                        directory / "nhi_scenario_watersystem_nt.run", entries)
+                    self.assertEqual(river_block(Path(runfile).read_text()),
+                                     river_block(reference.read_text()))
+                namespace["imod"].idf.open.assert_not_called()
+
+    def test_scenario_count_is_not_fixed_to_six(self):
+        """Check both template consumers and platforms with a different system count."""
+        namespace = load_river_functions()
+        entries = namespace["adjustrivpackage_generic"](
+            river_config([river_system()]), "model", [], {}, "work", "model", "tmp", 250)
+        for filename in ("brl_watersystem.py", "brl_utils_imod.py"):
+            for template in ("nhi_scenario_watersystem_nt.run", "nhi_scenario_watersystem.run"):
+                with self.subTest(filename=filename, template=template):
+                    writer = load_river_functions(filename)["setupModelRUNscenario_generic"]
+                    with tempfile.TemporaryDirectory() as work:
+                        runfile = writer(work, [[0, 0], [100, 100]],
+                                         ROOT / "model" / template,
+                                         {**entries, "both": entries["rbot"]})
+                        count, block = river_block(Path(runfile).read_text())
+                        self.assertEqual(count, 1)
+                        self.assertEqual(len(block), 4)
+
+    def test_invalid_river_config_and_measures_are_reported(self):
+        """Reject malformed settings and nonnumeric or nonfinite increments."""
+        namespace = load_river_functions()
+        for systems in ([], {}, [river_system(layer=0)], [river_system(prefix="")],
+                        [river_system(), river_system()], [{"name": "incomplete"}]):
+            with self.subTest(systems=systems), self.assertRaises(ValueError):
+                namespace["read_river_systems"](river_config(systems), "model")
+        for value in (None, "invalid", "nan", float("inf")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "h_stageDiff"):
+                namespace["adjustrivpackage_generic"](
+                    river_config([river_system()]), "model", [],
+                    {0: {"h_stageDiff": value}}, "work", "model", "tmp", 250)
+        namespace["imod"].idf.open.assert_not_called()
 
     def test_handlers_pass_init_settings_to_runs_and_output(self):
         """Check that handlers pass init settings to model runs and output."""
         config = configparser.ConfigParser()
         config.read_dict({"model34": {"nwel": "54", "nlayers": "7", "ndrn": "3",
-                                      "buffer": "1000", "pathtopbots": "layers"}})
-        feature = {"geometry": {}, "properties": {"area": 100, "layer": 2, "depth": 3, "outres": 50}}
-        for filename in ("brl_digit.py", "brl_drainage.py", "brl_utils_imod.py"):
+                                      "buffer": "1000", "pathtopbots": "layers"},
+                          "model433": {"nwel": "45", "nlayers": "8", "ndrn": "4",
+                                       "buffer": "2000", "pathtopbots": "TOPBOT"}})
+        feature = {"geometry": {}, "properties": {"area": 100, "layer": 2, "depth": 3, "outres": 50, "extent": "invalid"}}
+        for filename in ("brl_digit.py", "brl_drainage.py", "brl_utils_imod.py", "brl_watersystem.py"):
             with self.subTest(filename=filename):
                 ns = load_run_function(filename)
                 ns.update({
@@ -147,18 +268,108 @@ class ModelRunConfigurationTests(unittest.TestCase):
                 self.assertIsNotNone(result)
                 if filename == "brl_drainage.py":
                     self.assertIsNotNone(json.loads(result))
-                ns["read_model_config"].assert_called_once_with("model34_init.txt")
-                self.assertEqual(ns["handleoutput"].call_args.args[0], 7)
+                model = "model34" if filename == "brl_utils_imod.py" else "model433"
+                ns["read_model_config"].assert_called_once_with(f"{model}_init.txt")
+                self.assertEqual(ns["handleoutput"].call_args.args[0], 7 if model == "model34" else 8)
                 for run_call in ns["setupgwmodelandrun"].call_args_list:
-                    self.assertEqual(run_call.args[1], "model34")
+                    if filename == "brl_watersystem.py":
+                        self.assertIs(run_call.args[1], config)
+                        self.assertEqual(run_call.args[2], model)
+                    else:
+                        self.assertEqual(run_call.args[1], model)
                     if filename == "brl_digit.py":
-                        self.assertEqual(run_call.args[2], 54)
+                        self.assertEqual(run_call.args[2], 45)
                     if filename == "brl_drainage.py":
-                        self.assertEqual(run_call.args[2], 3)
+                        self.assertEqual(run_call.args[2], 4)
                 if filename == "brl_digit.py":
-                    self.assertEqual(ns["deepenlake"].call_args.args[-2:], ("model34", "layers"))
-                if filename == "brl_drainage.py":
-                    self.assertEqual(ns["definetotalextent_from_polylist"].call_args.args[1], 1000)
+                    self.assertEqual(ns["deepenlake"].call_args.args[-2:], ("model433", "TOPBOT"))
+                if filename in ("brl_drainage.py", "brl_watersystem.py"):
+                    self.assertEqual(ns["definetotalextent_from_polylist"].call_args.args[1], 2000)
+
+
+class RiverGridAdjustmentTests(unittest.TestCase):
+    def setUp(self):
+        """Create small real xarray grids and mock only IDF I/O and rasterization."""
+        import xarray as xr
+
+        self.xr = xr
+        self.namespace = load_river_functions()
+        self.namespace["xr"] = xr
+        self.grids = {
+            variable: xr.DataArray([[value, value], [value, value]],
+                                   dims=("y", "x"),
+                                   coords={"y": [465, 455], "x": [105, 115]})
+            for variable, value in (("cond", 2.), ("stage", 10.), ("rbot", 5.), ("inf", 0.5))
+        }
+        self.namespace["imod"].idf.open.side_effect = (
+            lambda path: self.grids[Path(path).parent.name].copy(deep=True))
+        self.namespace["imod"].util.spatial_reference.return_value = (10, 100, 120, -10, 450, 470)
+        self.mask = xr.DataArray([[1., float("nan")], [float("nan"), float("nan")]],
+                                 dims=("y", "x"), coords=self.grids["stage"].coords)
+        self.namespace["createpointer"].return_value = self.mask
+
+    def test_shared_prefix_modifies_any_number_of_layers_without_collisions(self):
+        """Apply each physical variable to three systems, but not a null-prefix source."""
+        systems = [river_system(f"river{layer}", "canal", layer) for layer in (1, 3, 5)]
+        systems.append(river_system("wellen", None, 2))
+        measures = {
+            7: {"polygon": "area", "canal_stageDiff": 2, "canal_rbotDiff": -1,
+                "canal_resisDiff": 10, "canal_infDiff": 0.25},
+            8: {},
+            9: {"canal_stageDiff": 0, "canal_resisDiff": 0},
+        }
+        result = self.namespace["adjustrivpackage_generic"](
+            river_config(systems, False), "model", [], measures, "work", "model", "tmp", 10)
+        writes = self.namespace["imod"].idf.write.call_args_list
+        self.assertEqual(len(writes), 12)
+        self.assertEqual(len({entry.args[0] for entry in writes}), 12)
+        expected = {"cond": 12., "stage": 12., "rbot": 4., "inf": 0.75}
+        for entry in writes:
+            path, data = entry.args
+            variable = Path(path).stem.rsplit("_", 1)[1]
+            grid = self.grids[variable].copy(deep=True)
+            grid[0, 0] = expected[variable]
+            self.xr.testing.assert_equal(data, grid)
+        for variable in expected:
+            self.assertEqual(result[variable][-1], f"2,1,0,model\\{variable}\\shared.idf")
+        self.namespace["createpointer"].assert_called_with("area", [(100, 450), (120, 470)], 10)
+        self.assertNotIn("h1_stageDiff", measures[7])
+
+    def test_consistency_checks_change_only_the_measured_cells(self):
+        """Clamp conductance, stage and bottom while preserving unmodified inputs."""
+        for properties, expected in (
+                ({"h_resisDiff": -10}, {"cond": 0.}),
+                ({"h_stageDiff": -20}, {"stage": 5.}),
+                ({"h_rbotDiff": 20}, {"rbot": 10.}),
+                ({"h_stageDiff": -20, "h_rbotDiff": 1}, {"stage": 6., "rbot": 6.})):
+            with self.subTest(properties=properties):
+                self.namespace["imod"].idf.write.reset_mock()
+                self.namespace["adjustrivpackage_generic"](
+                    river_config([river_system()]), "model", [],
+                    {0: {"polygon": "area", **properties}, 1: {}},
+                    "work", "model", "tmp", 10)
+                writes = self.namespace["imod"].idf.write.call_args_list
+                self.assertEqual(len(writes), len(expected))
+                for entry in writes:
+                    path, data = entry.args
+                    variable = Path(path).stem.rsplit("_", 1)[1]
+                    grid = self.grids[variable].copy(deep=True)
+                    grid[0, 0] = expected[variable]
+                    self.xr.testing.assert_equal(data, grid)
+
+    def test_grid_layer_handling_and_read_errors(self):
+        """Accept singleton layers, reject multiple layers and propagate I/O errors."""
+        reader = self.namespace["read_river_grid"]
+        self.namespace["imod"].idf.open.side_effect = None
+        self.namespace["imod"].idf.open.return_value = self.grids["stage"].expand_dims(layer=[3])
+        self.xr.testing.assert_equal(reader("grid.idf"), self.grids["stage"])
+        self.namespace["imod"].idf.open.return_value = self.xr.concat(
+            [self.grids["stage"], self.grids["stage"]], dim="layer")
+        with self.assertRaises(ValueError):
+            reader("grid.idf")
+        self.namespace["imod"].idf.open.side_effect = OSError("unreadable IDF")
+        with self.assertRaisesRegex(OSError, "unreadable IDF"):
+            reader("grid.idf")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 # Copyright notice
 #   --------------------------------------------------------------------
-#   Copyright (C) 2018 Deltares
+#   Copyright (C) 2018, 2026 Deltares
 #       Joan Sala
+#       Gerrit Hendriksen/Jarno Verkaik/Peter Vermeulen
 #       joan.salacalero@deltares.nl
+#       gerrit.hendriksen@deltares.nl/jarno.verkaik@deltares.nl/peter.vermeulen@deltares.nl
 #
 #   This library is free software: you can redistribute it and/or modify
 #   it under the terms of the GNU General Public License as published by
