@@ -30,16 +30,15 @@
 
 # system pacakages
 #from builtins import anext
-from multiprocessing.reduction import duplicate
+#from multiprocessing.reduction import duplicate
 import os
 import json
-from pydoc import ispackage
+#from pydoc import ispackage
 from pyexpat.errors import XML_ERROR_DUPLICATE_ATTRIBUTE
-from turtle import shapetransform
-import geojson
-from shapely.geometry import shape, Point
-from shutil import copyfile
-from random import choice, randint
+#from turtle import shapetransform
+#from shapely.geometry import shape, Point
+#from shutil import copyfile
+#from random import choice, randint
 from pathlib import Path
 
 # third party
@@ -85,29 +84,43 @@ def mainHandler(point_json):
     from tops and bottoms and returns a sorted dictionary
 
     Args:
-        point_json (geosjson string): geojson string with coordinat in wgs84
+        point_json (str): GeoJSON FeatureCollection with a Point in WGS84.
+            Coordinates are [longitude, latitude].
 
     Returns:
         json: json with layer order of LHM model for the specific point
     """
 
-    # call loguseractivity
+    try:
+        point_gjson = json.loads(point_json)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise ValueError("Ongeldige JSON voor het modelprofiel") from exc
+
+    if not isinstance(point_gjson, dict) or point_gjson.get("type") != "FeatureCollection":
+        raise ValueError("GeoJSON moet een FeatureCollection zijn")
+    features = point_gjson.get("features")
+    if not isinstance(features, list) or not features:
+        raise ValueError("GeoJSON moet ten minste een feature bevatten")
+    feature = features[0]
+    if not isinstance(feature, dict) or feature.get("type") != "Feature":
+        raise ValueError("De eerste feature moet een GeoJSON Feature zijn")
+    point = feature.get("geometry")
+    if not isinstance(point, dict) or point.get("type") != "Point":
+        raise ValueError("De eerste feature moet een Point-geometrie hebben")
+    coordinates = point.get("coordinates")
+    if (not isinstance(coordinates, list) or len(coordinates) != 2 or
+            any(isinstance(value, bool) or not isinstance(value, (int, float))
+                for value in coordinates) or
+            not -180 <= coordinates[0] <= 180 or not -90 <= coordinates[1] <= 90):
+        raise ValueError("Point-coordinaten moeten [lengtegraad, breedtegraad] in WGS84 zijn")
+
     loguseractivity('model profile')
-
-    # preparatory work
     cf = read_config()
-
-    #point_gjson = geojson.loads('{"type": "FeatureCollection","name": "point","crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },"features": [{ "type": "Feature", "properties": { "fid": 1, "layer": 3, "area": 5000, "abstraction" : 10000  }, "geometry": { "type": "Point", "coordinates": [ 4.731298665841507, 53.0211337776002] } }]}')
-    point_gjson = geojson.loads(point_json)
-    
-    # bear in mind, first reproject to 28992
-    point = point_gjson['features'][0]['geometry']
-    # model = point_gjson['features'][0]['features'].get('model', 'lhm433') this is future work
-    #model = 'model433'
     model = 'model34'
-    # retrieve transformed point
-    y,x = point['coordinates']
-    xrd,yrd = transformpointcoords(x,y)
+    model = 'model433'
+    longitude, latitude = coordinates
+    # transformpointcoords follows the WGS84 CRS axis order: latitude, longitude.
+    xrd, yrd = transformpointcoords(latitude, longitude)
 
     # get model init file, bases on model
     basepath = cf.get(model,'modeldir')

@@ -18,6 +18,10 @@ and `init`. The init file contains the corresponding section with model settings
 Model selection is currently fixed in each process. The `init` path is used
 as configured, without automatically changing the filename for Linux.
 Each model directory must also contain the process-specific run templates.
+The model-profile process expects a GeoJSON FeatureCollection whose first
+feature has a two-dimensional Point geometry in WGS84, with coordinates in
+`[longitude, latitude]` order. Its transformation to RD uses the WGS84 CRS
+axis order internally: latitude, longitude.
 The digit process additionally requires SDL top and bottom files and AHN data.
 Abstraction, digit, drainage and water-system currently select `model433`.
 This configuration selection does not adapt digit's SDL/AHN layer calculation

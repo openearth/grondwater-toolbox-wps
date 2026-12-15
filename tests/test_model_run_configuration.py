@@ -1,5 +1,6 @@
 import ast
 import configparser
+import importlib.util
 import json
 import logging
 import math
@@ -407,6 +408,100 @@ class RiverGridAdjustmentTests(unittest.TestCase):
         self.namespace["imod"].idf.open.side_effect = OSError("unreadable IDF")
         with self.assertRaisesRegex(OSError, "unreadable IDF"):
             reader("grid.idf")
+
+
+class ModelProfileErrorHandlingTests(unittest.TestCase):
+    def setUp(self):
+        base = configparser.ConfigParser()
+        base.read_dict({"model34": {"modeldir": str(ROOT / "model"), "init": "init.txt"}})
+        model = configparser.ConfigParser()
+        model.read_dict({"model34": {"pathtopbots": "lagenmodel"}})
+        self.readtopbots = Mock()
+        self.namespace = {
+            "os": os, "json": json, "geojson": json,
+            "read_config": Mock(return_value=base),
+            "read_model_config": Mock(return_value=model),
+            "loguseractivity": Mock(),
+            "transformpointcoords": Mock(return_value=(10, 20)),
+            "readtopbots": self.readtopbots,
+        }
+        self.main_handler = load_handler("brl_modelprofile.py", self.namespace)
+        source = (ROOT / "processes" / "brl_wps_modelprofile.py").read_text(encoding="utf-8")
+        process_class = next(node for node in ast.parse(source).body
+                             if isinstance(node, ast.ClassDef) and node.name == "WpsBRLmodelprofile")
+        handler = next(node for node in process_class.body
+                       if isinstance(node, ast.FunctionDef) and node.name == "_handler")
+        wps_namespace = {"json": json, "mainHandler": self.main_handler}
+        exec(compile(ast.Module(body=[handler], type_ignores=[]),
+                     "brl_wps_modelprofile.py", "exec"), wps_namespace)
+        self.wps_handler = wps_namespace["_handler"]
+        point = json.dumps({"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [5, 52]}}]})
+        self.request = SimpleNamespace(inputs={"geojson_point": [SimpleNamespace(data=point)]})
+        self.response = SimpleNamespace(outputs={"output_json": SimpleNamespace(data=None)})
+
+    def test_raster_errors_reach_wps_handler(self):
+        self.readtopbots.side_effect = OSError("unreadable IDF")
+        self.wps_handler(None, self.request, self.response)
+        self.assertEqual(json.loads(self.response.outputs["output_json"].data),
+                         {"errMsg": "ERROR: unreadable IDF"})
+
+    def test_sorting_errors_reach_wps_handler(self):
+        self.readtopbots.return_value = {"top": 1.0, "bottom": "invalid"}
+        self.wps_handler(None, self.request, self.response)
+        self.assertIn("errMsg", json.loads(self.response.outputs["output_json"].data))
+
+    def test_successful_output_remains_unchanged(self):
+        self.readtopbots.return_value = {"bottom": 1.0, "top": 2.0}
+        self.wps_handler(None, self.request, self.response)
+        result = json.loads(json.loads(self.response.outputs["output_json"].data))
+        self.assertEqual(list(result.items()), [("top", 2.0), ("bottom", 1.0)])
+
+    def test_invalid_geojson_reports_input_error(self):
+        valid_feature = {"type": "Feature", "geometry": {
+            "type": "Point", "coordinates": [5, 52]}}
+        cases = [
+            ("{", "JSON"),
+            (json.dumps(None), "FeatureCollection"),
+            (json.dumps({"type": "Point", "features": [valid_feature]}), "FeatureCollection"),
+            (json.dumps({"type": "FeatureCollection", "features": []}), "feature"),
+            (json.dumps({"type": "FeatureCollection", "features": [None]}), "Feature"),
+        ]
+        for geometry in (None, {}, {"type": "Polygon", "coordinates": []}):
+            cases.append((json.dumps({"type": "FeatureCollection", "features": [
+                {"type": "Feature", "geometry": geometry}]}), "Point"))
+        for coordinates in (None, [], [5], [5, 52, 1], ["5", 52], [True, 52],
+                            [float("nan"), 52], [5, float("inf")],
+                            [181, 52], [5, -91]):
+            cases.append((json.dumps({"type": "FeatureCollection", "features": [
+                {"type": "Feature", "geometry": {"type": "Point",
+                                                   "coordinates": coordinates}}]}), "coordinaten"))
+        for point, message in cases:
+            with self.subTest(point=point):
+                self.request.inputs["geojson_point"][0].data = point
+                self.wps_handler(None, self.request, self.response)
+                result = json.loads(self.response.outputs["output_json"].data)
+                self.assertIn(message, result["errMsg"])
+                self.readtopbots.assert_not_called()
+                self.namespace["transformpointcoords"].assert_not_called()
+
+    @unittest.skipUnless(importlib.util.find_spec("pyproj"), "pyproj is not installed")
+    def test_known_wgs84_point_transforms_to_rd(self):
+        source = (ROOT / "processes" / "brl_utils_vector.py").read_text(encoding="utf-8")
+        transform = next(node for node in ast.parse(source).body
+                         if isinstance(node, ast.FunctionDef) and node.name == "transformpointcoords")
+        namespace = {}
+        exec(compile(ast.Module(body=[transform], type_ignores=[]),
+                     "brl_utils_vector.py", "exec"), namespace)
+        self.namespace["transformpointcoords"] = namespace["transformpointcoords"]
+        self.readtopbots.return_value = {"top": 2.0}
+        self.request.inputs["geojson_point"][0].data = json.dumps({
+            "type": "FeatureCollection", "features": [{"type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [5.38720621, 52.1551744]}}]})
+        self.wps_handler(None, self.request, self.response)
+        _, xrd, yrd = self.readtopbots.call_args.args
+        self.assertAlmostEqual(xrd, 155000, delta=2)
+        self.assertAlmostEqual(yrd, 463000, delta=2)
 
 
 if __name__ == "__main__":

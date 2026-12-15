@@ -246,7 +246,7 @@ def mainHandler(json_string):
     cf = read_config()
     areajson = geojson.loads(json_string)
     # model = areajson['features'][0]['features'].get('model', 'lhm433') this is future work
-    model = 'model433'
+    model = 'model34'
     cfm = read_model_config(cf.get(model, "init"))
     nwel = cfm.getint(model, "nwel")
     nlayers = cfm.getint(model, "nlayers")
