@@ -106,6 +106,43 @@ class ModelRunConfigurationTests(unittest.TestCase):
                          "license": os.path.join("license433", "accepted.txt"), "init": "model433_init.txt"},
         })
 
+    def test_explicit_init_filenames_are_preserved_on_both_platforms(self):
+        """Read configured Windows/Linux init names without automatic renaming."""
+        source = (ROOT / "processes" / "brl_utils.py").read_text(encoding="utf-8")
+        function = next(node for node in ast.parse(source).body
+                        if isinstance(node, ast.FunctionDef) and node.name == "read_model_config")
+        for platform in ("nt", "posix"):
+            namespace = {"configparser": configparser,
+                         "os": SimpleNamespace(name=platform, path=os.path)}
+            exec(compile(ast.Module(body=[function], type_ignores=[]),
+                         "brl_utils.py", "exec"), namespace)
+            for filename in ("model34_init.txt", "model34_lx_init.txt",
+                             "model_lhm433_lx_init.txt"):
+                with self.subTest(platform=platform, filename=filename):
+                    with tempfile.TemporaryDirectory() as work:
+                        path = Path(work) / filename
+                        path.write_text("[selected]\nnlayers = 8\n", encoding="utf-8")
+                        config = namespace["read_model_config"](str(path))
+                        self.assertEqual(config.getint("selected", "nlayers"), 8)
+
+    def test_linux_init_files_preserve_model_settings_and_relative_paths(self):
+        """Keep Linux model properties and river mappings identical to Windows."""
+        for folder, model, stem in (
+                ("model", "model34", "model34"),
+                ("model_lhm433", "model433", "model_lhm433")):
+            with self.subTest(model=model):
+                windows = configparser.ConfigParser()
+                linux = configparser.ConfigParser()
+                self.assertTrue(windows.read(ROOT / folder / f"{stem}_init.txt"))
+                self.assertTrue(linux.read(ROOT / folder / f"{stem}_lx_init.txt"))
+                self.assertEqual(dict(linux[model]), dict(windows[model]))
+                systems = load_river_functions()["read_river_systems"](linux, model)
+                for path in [linux.get(model, "pathtopbots")] + [
+                        system[variable] for system in systems
+                        for variable in ("cond", "stage", "rbot", "inf")]:
+                    self.assertNotIn("\\", path)
+                    self.assertFalse(os.path.isabs(path))
+
     def test_reference_and_scenario_use_selected_paths(self):
         """Check model-specific paths, templates and scenario counts."""
         extent = [[0, 0], [1, 1]]

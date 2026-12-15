@@ -86,8 +86,9 @@ def read_model_config(cffile):
     """Read model settings from an init file.
 
     Args:
-        cffile: Init file path; on non-Windows systems ``_init`` is replaced
-            with ``_linux_init`` and backslashes are converted to slashes.
+        cffile: Explicit init file path from the base configuration. On
+            non-Windows systems backslashes are converted to slashes;
+            the filename is not changed.
 
     Returns:
         A ConfigParser, or None if reading raises an exception.
@@ -97,7 +98,6 @@ def read_model_config(cffile):
     """
     if os.name != "nt":
         cffile = cffile.replace("\\", "/")
-        cffile = cffile.replace("_init", "_linux_init")
     
     if not os.path.isfile(cffile):
         raise ValueError("configuration file does not exist: {}".format(cffile))

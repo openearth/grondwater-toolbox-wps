@@ -1,0 +1,14 @@
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\AHN_F250.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\BOT_SDL1_M_GT.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\BOT_SDL2_M_GT.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\BOT_SDL3_M_GT.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\BOT_SDL4_M.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\BOT_SDL5_M.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\BOT_SDL6_M.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\TOP_GEOHYDROLOGISCHE_BASIS.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\TOP_SDL1_M_GT.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\TOP_SDL2_M_GT.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\TOP_SDL3_M_GT.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\TOP_SDL4_M.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\TOP_SDL5_M.IDF
+C:\develop\grondwater-toolbox-wps\model\lagenmodel\TOP_SDL6_M.IDF

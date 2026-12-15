@@ -1,0 +1,42 @@
+[model34]
+nlayers = 7
+nwel = 54
+ndrn = 3
+buffer = 1000.
+
+pathtopbots = lagenmodel
+
+riv_systems = [
+    {"name": "primair", "prefix": "p", "layer": 1,
+     "cond": "riv/regionaal/COND_P_L0.IDF",
+     "stage": "riv/regionaal/PEIL_P1W_250.IDF",
+     "rbot": "riv/regionaal/BODH_P1W_250.IDF",
+     "inf": "riv/regionaal/INFMZ_P1_250.IDF"},
+    {"name": "secundair", "prefix": "s", "layer": 1,
+     "cond": "riv/regionaal/COND_S_L0.IDF",
+     "stage": "riv/regionaal/PEIL_S1W_250.IDF",
+     "rbot": "riv/regionaal/BODH_S1W_250.IDF",
+     "inf": "riv/regionaal/INFMZ_S1_250.IDF"},
+    {"name": "tertiair", "prefix": "t", "layer": 1,
+     "cond": "riv/regionaal/COND_T_L0.IDF",
+     "stage": "riv/regionaal/PEIL_T1W_250.IDF",
+     "rbot": "riv/regionaal/PEIL_T1W_250.IDF",
+     "inf": "riv/regionaal/INFMZ_T1_250.IDF"},
+    {"name": "hoofdwater1", "prefix": "h", "layer": 1,
+     "cond": "riv/hoofdwater/COND_HL1_250.IDF",
+     "stage": "riv/hoofdwater/PEILH_1998_2006_mean.IDF",
+     "rbot": "riv/hoofdwater/both_w_l1.idf",
+     "inf": "riv/hoofdwater/infmz_h_250_l1.idf"},
+    {"name": "hoofdwater2", "prefix": "h", "layer": 2,
+     "cond": "riv/hoofdwater/COND_HL2_250.IDF",
+     "stage": "riv/hoofdwater/PEILH_1998_2006_mean.IDF",
+     "rbot": "riv/hoofdwater/both_w_l2.idf",
+     "inf": "riv/hoofdwater/infmz_h_250_l2.idf"},
+    {"name": "wellen", "prefix": null, "layer": 2,
+     "cond": "riv/wellen/cond_wel.idf",
+     "stage": "riv/wellen/peilw_wel.idf",
+     "rbot": "riv/wellen/bodh_wel.idf",
+     "inf": "riv/wellen/inff_wel.idf"}
+    ]
+
+riv_consistent = True

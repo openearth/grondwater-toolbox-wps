@@ -15,8 +15,8 @@ The abstraction, digit, drainage, water-system and groundwater-model processes u
 model section in the base configuration for `modeldir`, `exe`, `bnd`, `license`,
 and `init`. The init file contains the corresponding section with model settings:
 `nlayers`, and, as applicable, `nwel`, `ndrn`, `buffer`, and `pathtopbots`.
-Model selection is currently fixed in each process. On Linux, an `init` path
-ending in `_init.txt` is resolved to the corresponding `_linux_init.txt` file.
+Model selection is currently fixed in each process. The `init` path is used
+as configured, without automatically changing the filename for Linux.
 Each model directory must also contain the process-specific run templates.
 The digit process additionally requires SDL top and bottom files and AHN data.
 Abstraction, digit, drainage and water-system currently select `model433`.
@@ -68,8 +68,27 @@ The model34 and LHM433 mappings follow their reference runfiles exactly,
 including model34's tertiary bottom pointing to `PEIL_T1W_250.IDF` and its shared
 hoofdwater stage file. To add another model, configure its ordered systems and
 update its scenario template; no Python system-name changes are needed.
-Linux deployments must update their corresponding `_linux_init.txt` and
+Linux deployments must update their corresponding `_lx_init.txt` and
 non-`_nt` templates in the same way.
+
+## Linux configuration
+
+`processes/brl_configuration_base.txt` separates Linux paths into `[model34]`
+and `[model433]`, using `/opt/pywps/model` and `/opt/pywps/model_lhm433`.
+Their `init` entries point to `model/model34_lx_init.txt` and
+`model_lhm433/model_lhm433_lx_init.txt` under `/opt/pywps`.
+These init files retain the Windows model settings, including case-sensitive
+relative raster paths, resolved against each model's configured `modeldir`.
+
+The configured executables are
+`/opt/pywps/model/imodflow_4_2_1_metaswap_1233-deb` for model34 and
+`/opt/pywps/imodflow/imodflow` for model433. Deploy these binaries and the
+configured boundary and license files at those paths.
+Install the base configuration as `processes/brl_configuration.txt`, the
+filename read by the Linux processes; retain the required deployment-specific
+GeoServer and PostGIS settings. Windows configuration and init files are unchanged.
+Linux runfile conversion is a separate step; these configuration changes alone
+do not make all four tools ready to run on Linux.
 
 # usage (local)
 For basic deployment of a PyWPS on flask you should:
