@@ -33,6 +33,7 @@
 #from multiprocessing.reduction import duplicate
 import os
 import json
+import logging
 #from pydoc import ispackage
 from pyexpat.errors import XML_ERROR_DUPLICATE_ATTRIBUTE
 #from turtle import shapetransform
@@ -47,6 +48,8 @@ import imod
 # local scripts (abbrieviation used to be from processes.brl_utils import!)
 from processes.brl_utils import read_config, loguseractivity, read_model_config
 from processes.brl_utils_vector import transformpointcoords
+
+LOGGER = logging.getLogger("PYWPS")
 
 def readtopbots(pathtopbots, xrd, yrd):
     """Reads tops and bottoms in a more concise and flexible way than iMOD package does by default. 
@@ -117,7 +120,7 @@ def mainHandler(point_json):
     loguseractivity('model profile')
     cf = read_config()
     model = 'model34'
-    model = 'model433'
+    #model = 'model433'
     longitude, latitude = coordinates
     # transformpointcoords follows the WGS84 CRS axis order: latitude, longitude.
     xrd, yrd = transformpointcoords(latitude, longitude)
@@ -131,26 +134,26 @@ def mainHandler(point_json):
     # get modellayers location from cf
     if os.path.isdir(basepath):
         pathtopbots = os.path.join(basepath,cfm.get(model,'pathtopbots'))
-        print("Path to top/bottom layers:", pathtopbots)
+        LOGGER.info("Top and bottom layer directory: %s", pathtopbots)
     else:
         raise ValueError("Base path for model does not exist: {}".format(basepath)) 
     
     # topbots=imod.idf.open_dataset(pathtopbots+'/**/*.IDF')
     # print("Top/bottom layers dataset opened:", topbots)
     # loop over the modellayers and extract information
-    print('values in m-NAP at xy',xrd,yrd)
+    LOGGER.info("Reading layer elevations in m NAP at RD coordinates (%.2f, %.2f)", xrd, yrd)
     dcttops = readtopbots(pathtopbots, xrd, yrd)
     # store info in json
     
     marklist = sorted(dcttops.items(), key=lambda x:x[1], reverse=True)
     sortdict = dict(marklist)
-    print(sortdict)
+    LOGGER.info("Model profile layers sorted by elevation: %s", sortdict)
     
     res = []
     try:
         res = sortdict        
     except Exception as e:
         msg = "Error during request of data retrieval for tops and bottoms of layers!:"
-        print(msg, e)
+        LOGGER.info("%s %s", msg, e)
         res=[msg]
     return json.dumps(res)
