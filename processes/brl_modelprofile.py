@@ -32,13 +32,8 @@
 #from builtins import anext
 import os
 import json
-from pydoc import ispackage
-from pyexpat.errors import XML_ERROR_DUPLICATE_ATTRIBUTE
-from turtle import shapetransform
+import logging
 import geojson
-from shapely.geometry import shape, Point
-from shutil import copyfile
-from random import choice, randint
 
 # third party
 import imod
@@ -46,6 +41,8 @@ import imod
 # local scripts (abbrieviation used to be from processes.brl_utils import!)
 from processes.brl_utils import read_config, loguseractivity
 from processes.brl_utils_vector import transformpointcoords
+
+LOGGER = logging.getLogger("PYWPS")
 
 
 def mainHandler(point_json):
@@ -61,6 +58,7 @@ def mainHandler(point_json):
 
     # call loguseractivity
     loguseractivity('model profile')
+    LOGGER.info("Starting model profile request")
 
     # preparatory work
     cf = read_config()
@@ -74,13 +72,16 @@ def mainHandler(point_json):
     # retrieve transformed point
     y,x = point['coordinates']
     xrd,yrd = transformpointcoords(x,y)
+    LOGGER.debug("Transformed model profile coordinates to RD: %s, %s", xrd, yrd)
 
     # get modellayers location from cf
     basepath = cf.get('Model','modeldir')
     if os.path.isdir(basepath):
         pathtopbots = os.path.join(basepath,'lagenmodel')
     
+    LOGGER.info("Loading model profile layers from %s", pathtopbots)
     topbots=imod.idf.open_dataset(pathtopbots+'/**/*.IDF')
+    LOGGER.info("Loaded %d model profile layers", len(topbots))
     # loop over the modellayers and extract information
     dcttops = {}
     print('values in m-NAP at xy',xrd,yrd)
@@ -98,6 +99,8 @@ def mainHandler(point_json):
         res = sortdict        
     except Exception as e:
         msg = "Error during request of data retrieval for tops and bottoms of layers!:"
+        LOGGER.exception(msg)
         print(msg, e)
         res=[msg]
+    LOGGER.info("Finished model profile request")
     return json.dumps(res)
