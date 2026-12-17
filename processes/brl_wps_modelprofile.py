@@ -42,6 +42,8 @@ from pywps.app.Common import Metadata
 
 # other
 import json
+import logging
+LOGGER= logging.getLogger("PYWPS")
 
 # local
 from processes.brl_utils import *
@@ -80,7 +82,7 @@ class WpsBRLmodelprofile(Process):
 		try:
 			# Read input
 			point_jsonstr = request.inputs["geojson_point"][0].data
-
+			LOGGER.info("Received model profile request with GeoJSON point: %s", point_jsonstr)
 			# mainHandler sets up reference groundwatermodel and scenario groundwatermodel
 			# effects are subtracted and loaded into geoserver       		
 			res = mainHandler(point_jsonstr)
