@@ -38,6 +38,30 @@ import logging
 LOGGER= logging.getLogger("PYWPS")
 
 
+def read_river_systems(cfm, model):
+    """Return the validated ordered river systems from a model init section."""
+    systems = json.loads(cfm.get(model, "riv_systems"))
+    if not isinstance(systems, list) or not systems:
+        raise ValueError(f"{model}: riv_systems must be a non-empty JSON list")
+    names = set()
+    for index, system in enumerate(systems):
+        context = f"{model}: riv_systems[{index}]"
+        if not isinstance(system, dict):
+            raise ValueError(f"{context} must be an object")
+        for key in ("name", "cond", "stage", "rbot", "inf"):
+            if not isinstance(system.get(key), str) or not system[key].strip():
+                raise ValueError(f"{context}: {key} must be a non-empty string")
+        if system["name"] in names:
+            raise ValueError(f"{context}: duplicate name {system['name']!r}")
+        names.add(system["name"])
+        if type(system.get("layer")) is not int or system["layer"] < 1:
+            raise ValueError(f"{context}: layer must be a positive integer")
+        if "prefix" not in system or (system["prefix"] is not None and
+                (not isinstance(system["prefix"], str) or not system["prefix"].strip())):
+            raise ValueError(f"{context}: prefix must be a non-empty string or null")
+    return systems
+
+
 # Get a unique temporary file
 def tempfile(tempdir, typen, extension):
     """Return a timestamp-based path under ``tempdir`` without creating a file.

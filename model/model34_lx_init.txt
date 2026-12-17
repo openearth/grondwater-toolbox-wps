@@ -5,6 +5,9 @@ ndrn = 3
 buffer = 1000.
 
 pathtopbots = lagenmodel
+digit_c_path = c/c{layer}.idf
+digit_c_pattern = {name}{layer}
+digit_river_systems = ["hoofdwater1", "hoofdwater2"]
 
 riv_systems = [
     {"name": "primair", "prefix": "p", "layer": 1,

@@ -23,6 +23,12 @@ feature has a two-dimensional Point geometry in WGS84, with coordinates in
 `[longitude, latitude]` order. Its transformation to RD uses the WGS84 CRS
 axis order internally: latitude, longitude.
 The digit process additionally requires SDL top and bottom files and AHN data.
+For digit, `digit_c_path` specifies the resistance files relative to `modeldir`
+with a `{layer}` placeholder; `digit_c_pattern` describes their names for iMOD.
+`digit_river_systems` is a JSON list selecting river systems from `riv_systems`.
+Their `rbot` paths and layers supply the lake bottoms. Adjusted resistance and
+lake-bottom files are written under these same relative paths in the scenario
+directory, so the digit scenario template must reference those paths.
 Abstraction, digit, drainage and water-system currently select `model433`.
 This configuration selection does not adapt digit's SDL/AHN layer calculation
 to the different LHM433 layer structure.

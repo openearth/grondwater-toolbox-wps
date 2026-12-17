@@ -5,7 +5,8 @@ import json
 import logging
 import math
 import os
-from pathlib import Path
+import re
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 import unittest
 import tempfile
@@ -18,12 +19,16 @@ ROOT = Path(__file__).resolve().parents[1]
 def load_river_functions(filename="brl_watersystem.py"):
     """Return river helpers and template writer from ``filename`` with mocked I/O."""
     source = (ROOT / "processes" / filename).read_text(encoding="utf-8")
-    names = {"read_river_systems", "read_river_grid", "adjustrivpackage_generic",
+    names = {"read_river_grid", "adjustrivpackage_generic",
              "setupModelRUNscenario_generic"}
     functions = [node for node in ast.parse(source).body
                  if isinstance(node, ast.FunctionDef) and node.name in names]
     namespace = {"os": os, "json": json, "math": math, "imod": Mock(),
                  "createpointer": Mock()}
+    utils = ast.parse((ROOT / "processes" / "brl_utils.py").read_text(encoding="utf-8"))
+    reader = next(node for node in utils.body
+                  if isinstance(node, ast.FunctionDef) and node.name == "read_river_systems")
+    exec(compile(ast.Module(body=[reader], type_ignores=[]), "brl_utils.py", "exec"), namespace)
     exec(compile(ast.Module(body=functions, type_ignores=[]),
                  filename, "exec"), namespace)
     return namespace
@@ -320,7 +325,7 @@ class ModelRunConfigurationTests(unittest.TestCase):
                     if filename == "brl_drainage.py":
                         self.assertEqual(run_call.args[2], 4)
                 if filename == "brl_digit.py":
-                    self.assertEqual(ns["deepenlake"].call_args.args[-2:], ("model433", "TOPBOT"))
+                    self.assertEqual(ns["deepenlake"].call_args.args[-2:], ("model433", config))
                 if filename in ("brl_drainage.py", "brl_watersystem.py"):
                     self.assertEqual(ns["definetotalextent_from_polylist"].call_args.args[1], 2000)
 
@@ -408,6 +413,102 @@ class RiverGridAdjustmentTests(unittest.TestCase):
         self.namespace["imod"].idf.open.side_effect = OSError("unreadable IDF")
         with self.assertRaisesRegex(OSError, "unreadable IDF"):
             reader("grid.idf")
+
+
+class DigitInputConfigurationTests(unittest.TestCase):
+    def test_configured_inputs_and_outputs_for_both_models(self):
+        import numpy as np
+        import xarray as xr
+
+        source = (ROOT / "processes" / "brl_utils_digit.py").read_text(encoding="utf-8")
+        functions = [node for node in ast.parse(source).body
+                     if isinstance(node, ast.FunctionDef) and node.name in
+                     ("collapseLayers", "digit_relative_path", "deepenlake")]
+        ns = load_river_functions()
+        ns.update({"xr": xr, "np": np, "os": os, "re": re, "Path": Path,
+                   "PureWindowsPath": PureWindowsPath, "json": json,
+                   "shapefiletowkt": lambda polygon: polygon,
+                   "K_AQUIFER": 1.0, "ENTRY_RESISTANCE": 1.0})
+        exec(compile(ast.Module(body=functions, type_ignores=[]), "brl_utils_digit.py", "exec"), ns)
+
+        for folder, model, stem, count in (("model", "model34", "model34", 6),
+                                          ("model_lhm433", "model433", "model_lhm433", 7)):
+            for suffix in ("_init.txt", "_lx_init.txt"):
+                with self.subTest(model=model, init=suffix), tempfile.TemporaryDirectory() as work:
+                    cfm = configparser.ConfigParser()
+                    cfm.read(ROOT / folder / f"{stem}{suffix}")
+                    cf = configparser.ConfigParser()
+                    cf.read_dict({model: {"modeldir": str(ROOT / folder)}})
+                    coords = {"y": [10.0, 0.0], "x": [0.0, 10.0]}
+                    def grid(value):
+                        return xr.DataArray(np.full((2, 2), value, dtype=float), dims=("y", "x"), coords=coords)
+                    top = xr.concat([grid(90 - i * 10) for i in range(count)],
+                                    dim=xr.IndexVariable("layer", range(1, count + 1)))
+                    bottom = top - 5
+                    c = xr.concat([grid(10) for _ in range(count)],
+                                  dim=xr.IndexVariable("layer", range(1, count + 1)))
+                    c_path = cfm.get(model, "digit_c_path")
+                    systems = {s["name"]: s for s in ns["read_river_systems"](cfm, model)}
+                    selected = [systems[name] for name in json.loads(cfm.get(model, "digit_river_systems"))]
+                    for layer in range(1, count + 1):
+                        self.assertTrue((ROOT / folder / c_path.format(layer=layer)).is_file())
+                    for system in selected:
+                        self.assertTrue((ROOT / folder / system["rbot"]).is_file())
+                    expected_bottoms = [os.path.join(str(ROOT / folder), s["rbot"].replace("/", os.sep))
+                                        for s in selected]
+
+                    def open_grid(path, pattern=None):
+                        if "TOP_SDL*" in str(path):
+                            return top
+                        if "BOT_SDL*" in str(path):
+                            return bottom
+                        if "*AHN*" in str(path):
+                            return grid(100)
+                        if str(path) == os.path.join(str(ROOT / folder), c_path.replace("{layer}", "*").replace("/", os.sep)):
+                            self.assertEqual(pattern, cfm.get(model, "digit_c_pattern"))
+                            return c
+                        if str(path) in expected_bottoms:
+                            return grid(95)
+                        raise AssertionError(f"Unexpected input: {path}")
+
+                    ns["imod"].reset_mock()
+                    ns["imod"].idf.open.side_effect = open_grid
+                    ns["imod"].prepare.rasterize.return_value = grid(1)
+                    self.assertEqual(ns["deepenlake"](cf, "polygon", 1, work, model, cfm), work)
+                    reads = [str(entry.args[0]) for entry in ns["imod"].idf.open.call_args_list]
+                    for path in expected_bottoms:
+                        self.assertIn(path, reads)
+                    outputs = {str(entry.args[0]) for entry in ns["imod"].idf.write.call_args_list}
+                    expected_outputs = {str(Path(work) / c_path.format(layer=layer))
+                                        for layer in range(1, count + 1)}
+                    expected_outputs.update(str(Path(work) / s["rbot"]) for s in selected)
+                    self.assertEqual(outputs, expected_outputs)
+                    for template in ("nhi_scenario_digit.run", "nhi_scenario_digit_nt.run"):
+                        text = (ROOT / folder / template).read_text(encoding="utf-8").lower()
+                        for path in expected_outputs:
+                            relative = str(Path(path).relative_to(work)).replace("/", "\\").lower()
+                            self.assertIn(relative, text)
+
+                    ns["imod"].idf.write.reset_mock()
+                    cfm.set(model, "digit_river_systems", '["missing"]')
+                    with self.assertRaisesRegex(ValueError, "unknown system"):
+                        ns["deepenlake"](cf, "polygon", 1, work, model, cfm)
+                    ns["imod"].idf.write.assert_not_called()
+                    cfm.set(model, "digit_river_systems", json.dumps([s["name"] for s in selected]))
+                    c = c.assign_coords(layer=range(2, count + 2))
+                    with self.assertRaisesRegex(ValueError, "layers do not match"):
+                        ns["deepenlake"](cf, "polygon", 1, work, model, cfm)
+                    ns["imod"].idf.write.assert_not_called()
+
+    def test_digit_paths_cannot_escape_scenario_directory(self):
+        source = (ROOT / "processes" / "brl_utils_digit.py").read_text(encoding="utf-8")
+        function = next(node for node in ast.parse(source).body
+                        if isinstance(node, ast.FunctionDef) and node.name == "digit_relative_path")
+        ns = {"Path": Path, "PureWindowsPath": PureWindowsPath, "os": os}
+        exec(compile(ast.Module(body=[function], type_ignores=[]), "brl_utils_digit.py", "exec"), ns)
+        for path in ("../input.idf", "C:\\input.idf", "/input.idf", "folder/*.idf"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                ns["digit_relative_path"](path)
 
 
 class ModelProfileErrorHandlingTests(unittest.TestCase):

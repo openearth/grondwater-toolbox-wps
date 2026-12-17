@@ -36,14 +36,15 @@ also applicable in terrestrial environments
 """
 
 import os
+import json
 from shapely.geometry.polygon import Polygon
 import numpy as np
 import imod
 import xarray as xr
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 
-from processes.brl_utils import read_config, read_model_config
+from processes.brl_utils import read_config, read_model_config, read_river_systems
 
 import logging
 LOGGER= logging.getLogger("PYWPS")
@@ -111,7 +112,7 @@ def testing():
     polygon = gdf
 
     cfm = read_model_config(cf.get('model34', 'init'))
-    deepenlake(cf, gdf, depth, resultpath, 'model34', cfm.get('model34', 'pathtopbots'))
+    deepenlake(cf, gdf, depth, resultpath, 'model34', cfm)
 
 def shapefiletowkt(polygon):
     """Wrap a Shapely geometry and its WKT representation in an RD GeoDataFrame.
@@ -133,7 +134,18 @@ def shapefiletowkt(polygon):
     gdf = gpd.GeoDataFrame(df,geometry=gs, crs="EPSG:28992")
     return gdf
 
-def deepenlake(cf, polygon, depth, resultpath, model, pathtopbots):
+
+def digit_relative_path(path):
+    """Return a model-relative path that cannot escape the scenario directory."""
+    normalized = path.replace("\\", "/")
+    if (not normalized or normalized.startswith("/") or PureWindowsPath(path).drive
+            or ".." in normalized.split("/")
+            or any(char in normalized for char in "*?[]")):
+        raise ValueError(f"Digit input path must be relative to the model directory: {path!r}")
+    return normalized.replace("/", os.sep)
+
+
+def deepenlake(cf, polygon, depth, resultpath, model, cfm):
     """Write excavation-adjusted resistances and lake bottoms as IDFs.
 
     Args:
@@ -142,7 +154,7 @@ def deepenlake(cf, polygon, depth, resultpath, model, pathtopbots):
         depth: Amount to lower the lake bottom, in metres.
         resultpath: Output directory for adjusted model inputs.
         model: Name of the model section in ``cf``.
-        pathtopbots: Layer directory relative to the model directory.
+        cfm: Model init configuration containing layer and input paths.
 
     Returns:
         The supplied output directory path.
@@ -156,7 +168,7 @@ def deepenlake(cf, polygon, depth, resultpath, model, pathtopbots):
 
     basepath = cf.get(model,'modeldir')
     print(basepath)
-    pathtopbots = os.path.join(basepath, pathtopbots)
+    pathtopbots = os.path.join(basepath, cfm.get(model, "pathtopbots"))
     if not os.path.isdir(pathtopbots):
         raise FileNotFoundError(f"Layer directory not found: {pathtopbots}")
     else:
@@ -167,10 +179,35 @@ def deepenlake(cf, polygon, depth, resultpath, model, pathtopbots):
     top = imod.idf.open(pathtopbots+'/TOP_SDL*.IDF', pattern=pattern)
     bottom = imod.idf.open(pathtopbots+'/BOT_SDL*.IDF', pattern=pattern)
 
-    c = imod.idf.open(os.path.join(basepath,'c/c*.idf'), pattern=r"{name}{layer}")
+    c_path = cfm.get(model, "digit_c_path")
+    if c_path.count("{layer}") != 1:
+        raise ValueError(f"{model}: digit_c_path must contain one {{layer}} placeholder")
+    c_path = digit_relative_path(c_path)
+    c_glob = c_path.replace("{layer}", "*")
+    c = imod.idf.open(os.path.join(basepath, c_glob), pattern=cfm.get(model, "digit_c_pattern"))
+    if not np.array_equal(c["layer"].values, top["layer"].values):
+        raise ValueError(f"{model}: resistance and SDL layers do not match")
     #get bottom of the lake from the river package. We want the actual elevation of the bottom, ignoring layers. So we sum over all layers.
-    #lake_bottom_3d = imod.idf.open(os.path.join(basepath,'riv/hoofdwater'+'/both_w_L*.IDF'), pattern='{name}_w_l{layer}') #both_w_l*.IDF' capital letter might result in errors
-    lake_bottom_3d = imod.idf.open(os.path.join(basepath,'riv/hoofdwater'+'/both_w_l*.idf'), pattern='{name}_w_l{layer}') #both_w_l*.IDF' capital letter might result in errors
+    names = json.loads(cfm.get(model, "digit_river_systems"))
+    if (not isinstance(names, list) or not names or
+            any(not isinstance(name, str) or not name for name in names) or
+            len(set(names)) != len(names)):
+        raise ValueError(f"{model}: digit_river_systems must be a non-empty list of unique names")
+    systems = {system["name"]: system for system in read_river_systems(cfm, model)}
+    if any(name not in systems for name in names):
+        raise ValueError(f"{model}: digit_river_systems contains an unknown system")
+    lake_systems = [systems[name] for name in names]
+    lake_paths = [digit_relative_path(system["rbot"]) for system in lake_systems]
+    layers = [system["layer"] for system in lake_systems]
+    if len(set(layers)) != len(layers):
+        raise ValueError(f"{model}: digit_river_systems must have unique layers")
+    if len(set(os.path.normcase(path) for path in lake_paths)) != len(lake_paths):
+        raise ValueError(f"{model}: digit_river_systems must have unique bottom paths")
+    lake_bottom_3d = xr.concat(
+        [imod.idf.open(os.path.join(basepath, path), pattern="{name}") for path in lake_paths],
+        dim=xr.IndexVariable("layer", layers),
+        join="exact",
+    )
     lake_bottom = lake_bottom_3d.sum(dim="layer")
 
     # and bathmetry layer (AHN.idf) as bottom of the 0th SDL layer. In this way it is consistent with the rest of the layer model.
@@ -235,7 +272,7 @@ _______ bodem van het meer
     # calculate C for every layer
     # # Assume 1 m/d vertical k for aquifers
     # zero thickness layers are not a problem.
-    aquitard_c = c
+    aquitard_c = c.copy()
     aquitard_c["layer"]=aquitard_layers
     aquifer_c = (aquifer_top - aquifer_bottom) / K_AQUIFER
     c3d = xr.concat([aquifer_c, aquitard_c], dim="layer").sortby("layer")
@@ -298,7 +335,13 @@ _______ bodem van het meer
     #resultpath = cf.get('GeoServer','resultpath')
     Path(resultpath).mkdir(parents=True, exist_ok=True)
     # write c
-    imod.idf.save(f'{resultpath}/c/*', resis_final, pattern="c{layer}.idf")
-    imod.idf.save(f'{resultpath}/riv/hoofdwater/*', lake_bottom_final, pattern="both_w_l{layer}.idf")
+    for layer in resis_final.layer.values:
+        path = Path(resultpath) / c_path.format(layer=int(layer))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        imod.idf.write(path, resis_final.sel(layer=layer, drop=True))
+    for system, relative_path in zip(lake_systems, lake_paths):
+        path = Path(resultpath) / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        imod.idf.write(path, lake_bottom_final.sel(layer=system["layer"], drop=True))
 
     return resultpath

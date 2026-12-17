@@ -55,7 +55,7 @@ LOGGER= logging.getLogger("PYWPS")
 
 
 # local scripts
-from processes.brl_utils import write_output, read_config, read_model_config, loguseractivity
+from processes.brl_utils import write_output, read_config, read_model_config, loguseractivity, read_river_systems
 from processes.brl_utils_vector import createpointer, createmodelextent_multiple, definetotalextent_from_polylist, transformpolygon
 from processes.brl_utils_geoserver import load2geoserver, handleoutput
 
@@ -191,41 +191,6 @@ def runModel(exe, runfile):
     process = subprocess.run(args, shell=False, check=True)
     print("done:", process.returncode, process.stdout, process.stderr)
     os.chdir(currentdir)
-
-
-def read_river_systems(cfm, model):
-    """Return the ordered river systems from a model init section.
-
-    Args:
-        cfm: ConfigParser containing a JSON ``riv_systems`` list.
-        model: Section name containing the river configuration.
-
-    Returns:
-        Validated system dictionaries with layer, measure prefix and IDF paths.
-
-    Raises:
-        ValueError: If the list or a required system setting is invalid.
-    """
-    systems = json.loads(cfm.get(model, "riv_systems"))
-    if not isinstance(systems, list) or not systems:
-        raise ValueError(f"{model}: riv_systems must be a non-empty JSON list")
-    names = set()
-    for index, system in enumerate(systems):
-        context = f"{model}: riv_systems[{index}]"
-        if not isinstance(system, dict):
-            raise ValueError(f"{context} must be an object")
-        for key in ("name", "cond", "stage", "rbot", "inf"):
-            if not isinstance(system.get(key), str) or not system[key].strip():
-                raise ValueError(f"{context}: {key} must be a non-empty string")
-        if system["name"] in names:
-            raise ValueError(f"{context}: duplicate name {system['name']!r}")
-        names.add(system["name"])
-        if type(system.get("layer")) is not int or system["layer"] < 1:
-            raise ValueError(f"{context}: layer must be a positive integer")
-        if "prefix" not in system or (system["prefix"] is not None and
-                (not isinstance(system["prefix"], str) or not system["prefix"].strip())):
-            raise ValueError(f"{context}: prefix must be a non-empty string or null")
-    return systems
 
 
 def read_river_grid(path):

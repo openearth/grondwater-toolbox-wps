@@ -247,6 +247,7 @@ def mainHandler(json_string):
     areajson = geojson.loads(json_string)
     # model = areajson['features'][0]['features'].get('model', 'lhm433') this is future work
     model = 'model34'
+    model = 'model433'
     cfm = read_model_config(cf.get(model, "init"))
     nwel = cfm.getint(model, "nwel")
     nlayers = cfm.getint(model, "nlayers")
@@ -275,7 +276,7 @@ def mainHandler(json_string):
     # prepare modeltmpdir for the scenario and create scenario
     # with the paths specified by deepenlake
     modeltmpdir = mkTempDir(cf.get("wps", "tmp"))
-    dirinputs = deepenlake(cf, tpoly, depth, modeltmpdir, model, cfm.get(model, "pathtopbots"))
+    dirinputs = deepenlake(cf, tpoly, depth, modeltmpdir, model, cfm)
     print('dirinputs',dirinputs)
     print('setupgwmodelandrun scenario modeltmpdir',modeltmpdir)
     setupgwmodelandrun(cf, model, nwel, modeltmpdir, modelextent, True, dirinputs, ilay)
