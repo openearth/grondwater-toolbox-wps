@@ -31,6 +31,7 @@
 # system pacakages
 #from builtins import anext
 import os
+import sys
 import json
 import logging
 import geojson
@@ -81,6 +82,7 @@ def mainHandler(point_json):
         pathtopbots = os.path.join(basepath,'lagenmodel')
     
     LOGGER.info("Loading model profile layers from %s", pathtopbots)
+    LOGGER.info("Python executable: %s", sys.executable)
     topbots=imod.idf.open_dataset(pathtopbots+'/**/*.IDF')
     LOGGER.info("Loaded %d model profile layers", len(topbots))
     # loop over the modellayers and extract information
