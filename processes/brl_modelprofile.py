@@ -87,15 +87,16 @@ def mainHandler(point_json):
     LOGGER.info("Loaded %d model profile layers", len(topbots))
     # loop over the modellayers and extract information
     dcttops = {}
-    print('values in m-NAP at xy',xrd,yrd)
+    
     for l in topbots.keys():
         selection = imod.select.points_values(topbots[l], x=xrd, y=yrd)
         dcttops[l] = float(selection.values[0])
+        LOGGER.info("Model profile layer %s: %s m-NAP", l, dcttops[l])
     # store info in json
     
     marklist = sorted(dcttops.items(), key=lambda x:x[1], reverse=True)
     sortdict = dict(marklist)
-    print(sortdict)
+    LOGGER.info("Sorted model profile layers: %s", sortdict)
     
     res = []
     try:
