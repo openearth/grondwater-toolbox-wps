@@ -55,10 +55,11 @@ def mainHandler(point_json):
     Returns:
         json: json with layer order of LHM model for the specific point
     """
+    # start the model profile request
+    LOGGER.info("Starting model profile request")
 
     # call loguseractivity
     loguseractivity('model profile')
-    LOGGER.info("Starting model profile request")
 
     # preparatory work
     cf = read_config()
